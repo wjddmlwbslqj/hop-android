@@ -34,6 +34,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  CARGO_PROFILE_DEV_DEBUG: 0
   NODE_VERSION: "24"
   NDK_VERSION: "27.2.12479018"
 
@@ -42,6 +43,14 @@ jobs:
     name: Build HOP Android APK (${{ inputs.build_mode || 'debug' }} / ${{ inputs.target || 'aarch64' }})
     runs-on: ubuntu-latest
     steps:
+      - name: Free disk space on runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h
+          sudo rm -rf             /usr/share/dotnet             /opt/ghc             /usr/local/.ghcup             /opt/hostedtoolcache/CodeQL             /usr/local/share/boost             /usr/local/lib/android/sdk/ndk             /usr/local/lib/android/sdk/system-images             /usr/local/lib/android/sdk/emulator
+          df -h
+
       - name: Checkout repository with rhwp submodule
         uses: actions/checkout@v5
         with:
@@ -56,7 +65,8 @@ jobs:
             RHWP_COMMIT=$(node -p "JSON.parse(require('fs').readFileSync('config/rhwp-upstream.json','utf8')).commit")
             RHWP_SOURCE=$(node -p "JSON.parse(require('fs').readFileSync('config/rhwp-upstream.json','utf8')).source")
             rm -rf third_party/rhwp
-            git clone "$RHWP_SOURCE" third_party/rhwp
+            git clone --depth 1 "$RHWP_SOURCE" third_party/rhwp || git clone "$RHWP_SOURCE" third_party/rhwp
+            git -C third_party/rhwp fetch --depth 1 origin "$RHWP_COMMIT" || true
             git -C third_party/rhwp checkout "$RHWP_COMMIT"
           fi
 
@@ -86,11 +96,22 @@ jobs:
           echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
-      - name: Setup Rust toolchain (1.93.1 + Android targets)
+      - name: Resolve Rust Android target
+        id: rust_target
+        shell: bash
+        run: |
+          TARGET="${{ inputs.target || 'aarch64' }}"
+          case "$TARGET" in
+            aarch64) echo "triple=aarch64-linux-android" >> "$GITHUB_OUTPUT" ;;
+            armv7)   echo "triple=armv7-linux-androideabi" >> "$GITHUB_OUTPUT" ;;
+            x86_64)  echo "triple=x86_64-linux-android" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Setup Rust toolchain (1.93.1 + selected Android target)
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.93.1"
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          targets: ${{ steps.rust_target.outputs.triple }}
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
