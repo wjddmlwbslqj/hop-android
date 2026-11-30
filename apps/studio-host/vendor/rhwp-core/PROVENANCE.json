@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "source": "https://github.com/edwardkim/rhwp",
+  "version": "0.9.0",
+  "tag": "v0.9.0",
+  "commit": "c9095c5f67632e6721e800ccc7fb43ea49d26682",
+  "rustToolchain": "1.93.1",
+  "wasmPackVersion": "0.14.0",
+  "wasmDefaultFeatures": false,
+  "wasmFeatures": [
+    "console_error_panic_hook",
+    "wasm-api"
+  ],
+  "artifacts": {
+    "rhwp_bg.wasm": {
+      "bytes": 18381935,
+      "sha256": "34c9f59b7b1898f1663ce8b7b9f90184d91462d1ed3c0de58de2a75285ffb1cd"
+    },
+    "rhwp.js": {
+      "bytes": 560099,
+      "sha256": "7b55da01376a60255a409c8f40b888ec17c0b9687a75f57916116d0b3c220b68"
+    },
+    "rhwp.d.ts": {
+      "bytes": 224394,
+      "sha256": "4bee4b2ffd88c45c69cdaf2431c857ed22d9bf38c21e7cb946ac444168156197"
+    },
+    "rhwp_bg.wasm.d.ts": {
+      "bytes": 76599,
+      "sha256": "cb05c4cd2b1855cf19b71cec45e34ac0324dc25f4b4f972a6dca0d7cfc105af8"
+    },
+    "package.json": {
+      "bytes": 428,
+      "sha256": "d1930a59a863d3aabdb673c5f241fda9565a929d111e96300f6f72f7cfb0c09c"
+    },
+    "LICENSE": {
+      "bytes": 1072,
+      "sha256": "1c3a7d5643b163a3ead4965e1bea33b832caee5bfca265efe42afcd7bc696b5b"
+    }
+  }
+}

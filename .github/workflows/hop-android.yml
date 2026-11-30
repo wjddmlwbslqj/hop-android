@@ -1,0 +1,145 @@
+name: HOP Android APK Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Build mode (debug = instant signed debug APK, release = release APK signed with ad-hoc keystore)"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+      target:
+        description: "Android ABI target"
+        required: true
+        default: "aarch64"
+        type: choice
+        options:
+          - aarch64
+          - armv7
+          - x86_64
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/desktop/src-tauri/**"
+      - "apps/studio-host/**"
+      - ".github/workflows/hop-android.yml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  NODE_VERSION: "24"
+  NDK_VERSION: "27.2.12479018"
+
+jobs:
+  build-android-apk:
+    name: Build HOP Android APK (${{ inputs.build_mode || 'debug' }} / ${{ inputs.target || 'aarch64' }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with rhwp submodule
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Ensure third_party/rhwp is populated
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f third_party/rhwp/Cargo.toml ]; then
+            echo "third_party/rhwp submodule not checked out via git; cloning pinned commit from config/rhwp-upstream.json..."
+            RHWP_COMMIT=$(node -p "JSON.parse(require('fs').readFileSync('config/rhwp-upstream.json','utf8')).commit")
+            RHWP_SOURCE=$(node -p "JSON.parse(require('fs').readFileSync('config/rhwp-upstream.json','utf8')).source")
+            rm -rf third_party/rhwp
+            git clone "$RHWP_SOURCE" third_party/rhwp
+            git -C third_party/rhwp checkout "$RHWP_COMMIT"
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;${NDK_VERSION}" "platforms;android-34" "build-tools;34.0.0"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust toolchain (1.93.1 + Android targets)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.93.1"
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Install JS dependencies
+        run: pnpm install
+
+      - name: Build studio-host frontend
+        run: pnpm run build:studio
+
+      - name: Initialize Tauri Android project
+        working-directory: apps/desktop
+        run: pnpm tauri android init --ci
+
+      - name: Patch AndroidManifest.xml for HWP/HWPX
+        run: node scripts/patch-android-manifest.mjs
+
+      - name: Build Android APK
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODE="${{ inputs.build_mode || 'debug' }}"
+          TARGET="${{ inputs.target || 'aarch64' }}"
+          if [ "$MODE" = "debug" ]; then
+            pnpm tauri android build --apk --debug --target "$TARGET" --config src-tauri/tauri.android.conf.json
+          else
+            pnpm tauri android build --apk --target "$TARGET" --config src-tauri/tauri.android.conf.json
+          fi
+
+      - name: Sign release APK if unsigned
+        if: (inputs.build_mode || 'debug') == 'release'
+        shell: bash
+        run: |
+          set -euo pipefail
+          UNSIGNED_APK=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*unsigned*.apk" | head -n 1 || true)
+          if [ -n "$UNSIGNED_APK" ]; then
+            keytool -genkey -v -keystore /tmp/hop-release.keystore -alias hop               -keyalg RSA -keysize 2048 -validity 10000               -storepass hopandroid -keypass hopandroid               -dname "CN=HOP, OU=OpenHWP, O=HOP, L=Seoul, ST=Seoul, C=KR"
+            SIGNED_APK="${UNSIGNED_APK/-unsigned/}"
+            "${ANDROID_HOME}/build-tools/34.0.0/zipalign" -f -p 4 "$UNSIGNED_APK" /tmp/aligned.apk
+            "${ANDROID_HOME}/build-tools/34.0.0/apksigner" sign               --ks /tmp/hop-release.keystore               --ks-pass pass:hopandroid               --key-pass pass:hopandroid               --out "$SIGNED_APK"               /tmp/aligned.apk
+            echo "Signed APK: $SIGNED_APK"
+          fi
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hop-android-${{ inputs.build_mode || 'debug' }}-${{ inputs.target || 'aarch64' }}-apk
+          path: apps/desktop/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

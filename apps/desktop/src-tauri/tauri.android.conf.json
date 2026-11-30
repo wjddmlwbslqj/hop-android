@@ -1,0 +1,10 @@
+{
+  "build": {
+    "beforeBuildCommand": "cd ../.. && pnpm run build:studio"
+  },
+  "bundle": {
+    "android": {
+      "minSdkVersion": 24
+    }
+  }
+}
