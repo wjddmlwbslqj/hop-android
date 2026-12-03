@@ -1,6 +1,6 @@
 import { WasmBridge } from '@/upstream/core';
 import type { DocumentInfo } from '@/upstream/core';
-import { readFile, remove, stat } from '@tauri-apps/plugin-fs';
+import { readFile, remove, stat, writeFile } from '@tauri-apps/plugin-fs';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { finiteFileSize, readFileInChunks, writeFileInChunks } from './chunked-fs';
 import { loadDocumentForOpen } from './document-open';
@@ -208,7 +208,15 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       return this.saveDocumentAs();
     }
     if (this.sourceFormat === 'hwpx') {
-      throw new Error(t('hop.save.hwpxInPlace'));
+      return this.saveDocumentAs();
+    }
+    if (this.isContentUri(this.sourcePath) || this.isAndroidContentDoc(docId)) {
+      try {
+        return await this.saveHwpToContentUri(docId, this.sourcePath);
+      } catch (error) {
+        console.warn('[TauriBridge] Direct content:// overwrite failed, falling back to Save As:', error);
+        return this.saveDocumentAs();
+      }
     }
     return this.saveHwpThroughStaging(docId, null);
   }
@@ -230,6 +238,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       });
       if (choice !== saveWithoutPassword && choice !== 'Ok') return null;
     }
+    if (this.isContentUri(targetPath) || this.isAndroidContentDoc(docId)) {
+      return this.saveHwpToContentUri(docId, targetPath);
+    }
     return this.saveHwpThroughStaging(docId, this.withExtension(targetPath, 'hwp'));
   }
 
@@ -239,6 +250,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   private async exportPdf(): Promise<string | null> {
     this.ensureDocumentLoaded();
+    if (this.isAndroidPlatform()) {
+      window.print();
+      return null;
+    }
     const targetPath = await this.selectSavePath(this.suggestedPdfName(), t('hop.save.filterPdf'), ['pdf']);
     if (!targetPath) return null;
     const finalPath = this.withExtension(targetPath, 'pdf');
@@ -259,31 +274,40 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   async printCurrentWebview(): Promise<void> {
+    if (this.isAndroidPlatform()) {
+      window.print();
+      return;
+    }
     await this.withDocumentOperation(() => this.invoke<void>('print_webview'));
   }
 
   async destroyCurrentWindow(): Promise<void> {
+    if (this.isAndroidPlatform()) return;
     await this.invoke<void>('destroy_current_window');
   }
 
   async cancelAppQuit(): Promise<void> {
+    if (this.isAndroidPlatform()) return;
     await this.invoke<void>('cancel_app_quit');
   }
 
   async revealInFolder(): Promise<void> {
-    if (!this.sourcePath) return;
+    if (!this.sourcePath || this.isAndroidPlatform() || this.isContentUri(this.sourcePath)) return;
     await this.invoke<void>('reveal_in_folder', { path: this.sourcePath });
   }
 
   async listRecentDocuments(): Promise<RecentDocument[]> {
+    if (this.isAndroidPlatform()) return [];
     return this.invoke<RecentDocument[]>('list_recent_documents');
   }
 
   async clearRecentDocuments(): Promise<void> {
+    if (this.isAndroidPlatform()) return;
     await this.invoke<void>('clear_recent_documents');
   }
 
   async renderDocumentPreview(path: string): Promise<string> {
+    if (this.isAndroidPlatform() || this.isContentUri(path)) return '';
     return this.invoke<string>('render_document_preview', { path });
   }
 
@@ -306,9 +330,11 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   markDocumentDirty(): void {
     if (!this.docId || this.dirty) return;
     this.dirty = true;
-    void this.invoke<void>('mark_document_dirty', { docId: this.docId }).catch((error: unknown) => {
-      console.warn('[TauriBridge] native dirty state update failed:', error);
-    });
+    if (!this.isAndroidContentDoc(this.docId)) {
+      void this.invoke<void>('mark_document_dirty', { docId: this.docId }).catch((error: unknown) => {
+        console.warn('[TauriBridge] native dirty state update failed:', error);
+      });
+    }
     this.updateDocumentTitle();
   }
 
@@ -341,6 +367,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   private async closeNativeDocument(docId: string): Promise<void> {
+    if (this.isAndroidContentDoc(docId)) return;
     try {
       await this.invoke<void>('close_document', { docId });
     } catch (error) {
@@ -387,6 +414,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     extensions: string[],
   ): Promise<string | null> {
     const { save } = await import('@tauri-apps/plugin-dialog');
+    if (detectDesktopPlatform() === 'android') {
+      return save({ defaultPath });
+    }
     return save({
       defaultPath,
       filters: [{ name: filterName, extensions }],
@@ -567,6 +597,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return path.startsWith('content://');
   }
 
+  private isAndroidContentDoc(docId: string | null): boolean {
+    return Boolean(docId && docId.startsWith('android-'));
+  }
+
   private extractFileNameFromUri(uri: string): string {
     const decoded = (() => {
       try {
@@ -590,8 +624,8 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     if (!info) {
       return null;
     }
-    this.docId = null;
-    this.sourcePath = null;
+    this.docId = `android-${Date.now()}`;
+    this.sourcePath = uri;
     this.sourceFormat = this.normalizedSourceFormat(super.getSourceFormat());
     this.revision = 0;
     this.dirty = false;
@@ -603,6 +637,30 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return {
       docInfo: info,
       message: t('ui.sbMessage.filePages', { p1: fileName, p2: info.pageCount }),
+    };
+  }
+
+  private async saveHwpToContentUri(
+    docId: string,
+    targetUri: string,
+  ): Promise<DesktopSaveResult> {
+    const bytes = super.exportHwp();
+    await writeFile(targetUri, bytes);
+    this.docId = docId;
+    this.sourcePath = targetUri;
+    this.sourceFormat = 'hwp';
+    this.revision += 1;
+    this.dirty = false;
+    this.requiresPasswordForSave = false;
+    this.fileName = this.extractFileNameFromUri(targetUri);
+    this.updateDocumentTitle();
+    return {
+      docId: this.docId,
+      sourcePath: this.sourcePath,
+      format: 'hwp',
+      revision: this.revision,
+      dirty: false,
+      warnings: [],
     };
   }
 
@@ -642,11 +700,16 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return `${name}.pdf`;
   }
 
+  private isAndroidPlatform(): boolean {
+    return detectDesktopPlatform() === 'android';
+  }
+
   private updateDocumentTitle(): void {
     const title = this.docId
       ? `${this.dirty ? '• ' : ''}${this.fileName || t('hop.window.untitled')} - HOP`
       : 'HOP';
     document.title = title;
+    if (this.isAndroidPlatform()) return;
     void getCurrentWindow().setTitle(title).catch(() => {
       console.warn('[TauriBridge] native window title update failed');
     });
