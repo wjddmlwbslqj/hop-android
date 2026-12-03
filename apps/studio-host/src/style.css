@@ -54,9 +54,16 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Smooth horizontal swipe for desktop toolbars on narrow Android screens */
+/* Keep top menu bar visible without clipping dropdown submenus */
+#menu-bar,
+#menu-bar * {
+  overflow: visible !important;
+  pointer-events: auto !important;
+  touch-action: auto !important;
+}
+
+/* Smooth horizontal swipe for toolbars on narrow Android screens */
 @media (pointer: coarse), (max-width: 900px) {
-  #menu-bar,
   #icon-toolbar,
   #style-bar {
     overflow-x: auto !important;
@@ -66,7 +73,6 @@ button {
     flex-wrap: nowrap !important;
   }
 
-  #menu-bar::-webkit-scrollbar,
   #icon-toolbar::-webkit-scrollbar,
   #style-bar::-webkit-scrollbar {
     display: none;
