@@ -28,3 +28,102 @@
 @import '@/styles/responsive.css';
 @import './styles/toolbar-labels.css';
 @import './styles/color-picker.css';
+
+/* ==========================================================================
+   Android WebView Input, IME & Touch Optimization
+   ========================================================================== */
+
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Prevent accidental text selection and 300ms tap delay on UI chrome */
+#menu-bar,
+#icon-toolbar,
+#style-bar,
+#status-bar,
+button {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Smooth horizontal swipe for desktop toolbars on narrow Android screens */
+@media (pointer: coarse), (max-width: 900px) {
+  #menu-bar,
+  #icon-toolbar,
+  #style-bar {
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    flex-wrap: nowrap !important;
+  }
+
+  #menu-bar::-webkit-scrollbar,
+  #icon-toolbar::-webkit-scrollbar,
+  #style-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  #icon-toolbar button,
+  #style-bar button,
+  #menu-bar button {
+    min-height: 36px;
+    flex-shrink: 0;
+  }
+}
+
+/* Canvas touch panning and pinch-zoom without focus outlines */
+#editor-area {
+  touch-action: pan-x pan-y pinch-zoom;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+#editor-area,
+#editor-area canvas {
+  -webkit-tap-highlight-color: transparent;
+  outline: none !important;
+}
+
+/* Hide Android WebView IME composition black box, focus ring, and caret flicker
+   while keeping opacity > 0 so Android soft keyboard (Gboard / Samsung Keyboard) stays active */
+#editor-area textarea,
+#editor-area [contenteditable="true"],
+textarea.ime-input,
+textarea[data-ime],
+body > textarea {
+  opacity: 0.01 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  caret-color: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+  resize: none !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 1px !important;
+  min-height: 1px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+
+#editor-area textarea::selection,
+#editor-area [contenteditable="true"]::selection,
+body > textarea::selection {
+  background: transparent !important;
+  color: transparent !important;
+}
