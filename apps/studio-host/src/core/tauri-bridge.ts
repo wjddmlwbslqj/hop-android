@@ -109,6 +109,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return this.withDocumentOperation(async () => {
       const { open } = await import('@tauri-apps/plugin-dialog');
       const isAndroid = detectDesktopPlatform() === 'android';
+      if (isAndroid && this.docId) {
+        this.dirty = false;
+      }
       const selected = await open(
         isAndroid
           ? { multiple: false }
@@ -620,6 +623,11 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     const bytes = await readFile(uri);
     const fileName = this.extractFileNameFromUri(uri);
     const previousDocId = this.docId;
+    if (previousDocId && this.isAndroidContentDoc(previousDocId)) {
+      this.docId = null;
+      this.sourcePath = null;
+      this.dirty = false;
+    }
     const info = await loadDocumentForOpen(this, bytes, fileName);
     if (!info) {
       return null;
@@ -631,7 +639,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     this.dirty = false;
     this.fileName = fileName;
     this.updateDocumentTitle();
-    if (previousDocId) {
+    if (previousDocId && !this.isAndroidContentDoc(previousDocId)) {
       await this.closeNativeDocument(previousDocId);
     }
     return {
