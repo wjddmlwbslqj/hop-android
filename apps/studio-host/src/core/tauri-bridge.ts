@@ -1,9 +1,10 @@
 import { WasmBridge } from '@/upstream/core';
 import type { DocumentInfo } from '@/upstream/core';
-import { remove, stat } from '@tauri-apps/plugin-fs';
+import { readFile, remove, stat } from '@tauri-apps/plugin-fs';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { finiteFileSize, readFileInChunks, writeFileInChunks } from './chunked-fs';
 import { loadDocumentForOpen } from './document-open';
+import { detectDesktopPlatform } from './platform';
 import { t } from '../hop-i18n';
 
 type DocumentFormat = 'hwp' | 'hwpx';
@@ -107,10 +108,15 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   async openDocumentFromDialog(): Promise<DesktopLoadPayload | null> {
     return this.withDocumentOperation(async () => {
       const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
-        multiple: false,
-        filters: [{ name: t('hop.save.filterHwpHwpx'), extensions: ['hwp', 'hwpx'] }],
-      });
+      const isAndroid = detectDesktopPlatform() === 'android';
+      const selected = await open(
+        isAndroid
+          ? { multiple: false }
+          : {
+              multiple: false,
+              filters: [{ name: t('hop.save.filterHwpHwpx'), extensions: ['hwp', 'hwpx'] }],
+            },
+      );
       if (!selected || Array.isArray(selected)) return null;
       return this.openDocumentPath(selected);
     });
@@ -122,6 +128,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   private async openDocumentPath(path: string): Promise<DesktopLoadPayload | null> {
     if (!(await this.confirmReadyForDocumentReplacement())) return null;
+
+    if (this.isContentUri(path)) {
+      return this.openContentUri(path);
+    }
 
     await this.invoke<void>('prepare_document_open', { path });
     const { bytes, sourceFingerprint } = await this.readFileForOpen(path);
@@ -551,6 +561,49 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       return undefined;
     }
     return { len: size, modifiedMillis };
+  }
+
+  private isContentUri(path: string): boolean {
+    return path.startsWith('content://');
+  }
+
+  private extractFileNameFromUri(uri: string): string {
+    const decoded = (() => {
+      try {
+        return decodeURIComponent(uri);
+      } catch {
+        return uri;
+      }
+    })();
+    const lastSegment = decoded.split(/[/:]/).filter(Boolean).pop() || '';
+    if (/\.(hwp|hwpx)$/i.test(lastSegment)) {
+      return lastSegment;
+    }
+    return 'document.hwp';
+  }
+
+  private async openContentUri(uri: string): Promise<DesktopLoadPayload | null> {
+    const bytes = await readFile(uri);
+    const fileName = this.extractFileNameFromUri(uri);
+    const previousDocId = this.docId;
+    const info = await loadDocumentForOpen(this, bytes, fileName);
+    if (!info) {
+      return null;
+    }
+    this.docId = null;
+    this.sourcePath = null;
+    this.sourceFormat = this.normalizedSourceFormat(super.getSourceFormat());
+    this.revision = 0;
+    this.dirty = false;
+    this.fileName = fileName;
+    this.updateDocumentTitle();
+    if (previousDocId) {
+      await this.closeNativeDocument(previousDocId);
+    }
+    return {
+      docInfo: info,
+      message: t('ui.sbMessage.filePages', { p1: fileName, p2: info.pageCount }),
+    };
   }
 
   private normalizedSourceFormat(value: string): DocumentFormat {
