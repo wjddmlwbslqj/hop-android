@@ -197,6 +197,11 @@ async function initialize(): Promise<void> {
     setupZoomControls();
     setupEventListeners();
     setupGlobalShortcuts();
+    setupAndroidInputOptimization({
+      container,
+      eventBus,
+      getInputHandler: () => inputHandler,
+    });
     const updateNotice = tauriRuntime
       ? new UpdateNotice(updateNoticeActions(wasm))
       : null;
@@ -263,18 +268,35 @@ function setupGlobalShortcuts(): void {
 
     const primaryModifier = hasPrimaryModifier(e, desktopPlatform);
 
+    const normalizedKey = normalizeHangulKey(e.key);
+
     // Alt+N / Alt+ㅜ → 새 문서 (문서 미로드 상태에서도 동작)
     if (e.altKey && !primaryModifier && !e.shiftKey) {
-      if (e.key === 'n' || e.key === 'N' || e.key === 'ㅜ') {
+      if (normalizedKey === 'n') {
         e.preventDefault();
         dispatcher.dispatch('file:new-doc');
+        return;
+      }
+      if (normalizedKey === 'g') {
+        e.preventDefault();
+        dispatcher.dispatch('edit:goto');
+        return;
+      }
+      if (normalizedKey === 'l') {
+        e.preventDefault();
+        dispatcher.dispatch('format:char-shape');
+        return;
+      }
+      if (normalizedKey === 't') {
+        e.preventDefault();
+        dispatcher.dispatch('format:para-shape');
         return;
       }
     }
 
     if (primaryModifier) {
       let commandId: string | null = null;
-      const key = e.key.toLowerCase();
+      const key = normalizedKey;
       if (e.shiftKey && !e.altKey && key === 'n') commandId = 'file:new-window';
       else if (!e.shiftKey && e.altKey && key === 'o') commandId = 'file:open-recent';
       else if (!e.shiftKey && !e.altKey && key === 'o') commandId = 'file:open';
