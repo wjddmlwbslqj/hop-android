@@ -6,9 +6,47 @@ import { detectDesktopPlatform, hasPrimaryModifier } from '../core/platform';
 
 export type { ShortcutDef };
 
+// 한글 두벌식/IME에서 Ctrl/Alt 조합 시 e.key가 영문 대신 한글 자모로 들어오는 경우를 보완하는 매핑
+const HANGUL_TO_LATIN_KEY: Record<string, string> = {
+  'ㅁ': 'a',
+  'ㅠ': 'b',
+  'ㅊ': 'c',
+  'ㅇ': 'd',
+  'ㄷ': 'e',
+  'ㄹ': 'f',
+  'ㅎ': 'g',
+  'ㅗ': 'h',
+  'ㅑ': 'i',
+  'ㅓ': 'j',
+  'ㅏ': 'k',
+  'ㅣ': 'l',
+  'ㅡ': 'm',
+  'ㅜ': 'n',
+  'ㅐ': 'o',
+  'ㅔ': 'p',
+  'ㅂ': 'q',
+  'ㄱ': 'r',
+  'ㄴ': 's',
+  'ㅅ': 't',
+  'ㅕ': 'u',
+  'ㅍ': 'v',
+  'ㅈ': 'w',
+  'ㅌ': 'x',
+  'ㅛ': 'y',
+  'ㅋ': 'z',
+};
+
 const hopShortcuts: [ShortcutDef, string][] = [
   [{ key: 'n', ctrl: true, shift: true }, 'file:new-window'],
   [{ key: 'o', ctrl: true, alt: true }, 'file:open-recent'],
+  // 한글 편집 / 한컴 스타일 단축키 보강
+  [{ key: 'n', alt: true }, 'file:new-doc'],
+  [{ key: 'g', alt: true }, 'edit:goto'],
+  [{ key: 'l', alt: true }, 'format:char-shape'],
+  [{ key: 't', alt: true }, 'format:para-shape'],
+  [{ key: 'F6' }, 'format:style-dialog'],
+  [{ key: 'F7' }, 'page:page-setup'],
+  [{ key: 'F10', alt: true }, 'insert:symbol'],
 ];
 
 const hopShortcutKeys = new Set(hopShortcuts.map(([shortcut]) => shortcutKey(shortcut)));
@@ -18,6 +56,11 @@ export const defaultShortcuts: [ShortcutDef, string][] = [
   ...upstreamDefaultShortcuts.filter(([shortcut]) => !hopShortcutKeys.has(shortcutKey(shortcut))),
 ];
 
+export function normalizeHangulKey(key: string): string {
+  const lower = key.toLowerCase();
+  return HANGUL_TO_LATIN_KEY[lower] ?? lower;
+}
+
 export function matchShortcut(
   event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>,
   shortcuts: [ShortcutDef, string][],
@@ -25,7 +68,8 @@ export function matchShortcut(
   const primaryModifier = hasPrimaryModifier(event);
   const anyPrimaryModifier = event.ctrlKey || event.metaKey;
   const platform = detectDesktopPlatform() === 'macos' ? 'mac' : 'other';
-  const eventKey = event.key.toLowerCase();
+  const rawLower = event.key.toLowerCase();
+  const normalizedKey = normalizeHangulKey(event.key);
   const eventCode = event.code.toLowerCase();
 
   for (const [def, commandId] of shortcuts) {
@@ -33,7 +77,9 @@ export function matchShortcut(
     if (def.ctrl ? !primaryModifier : anyPrimaryModifier) continue;
     if ((def.shift ?? false) !== event.shiftKey) continue;
     if ((def.alt ?? false) !== event.altKey) continue;
-    if (eventKey === def.key) return commandId;
+    if (rawLower === def.key.toLowerCase() || normalizedKey === def.key.toLowerCase()) {
+      return commandId;
+    }
     if (def.code && eventCode === def.code.toLowerCase()) return commandId;
   }
 
