@@ -197,11 +197,44 @@ async function initialize(): Promise<void> {
     setupZoomControls();
     setupEventListeners();
     setupGlobalShortcuts();
-    setupAndroidInputOptimization({
-      container,
-      eventBus,
-      getInputHandler: () => inputHandler,
-    });
+    if (desktopPlatform === 'android') {
+      const focusAndroidInput = () => {
+        if (!inputHandler?.isActive()) return;
+        const active = document.activeElement as HTMLElement | null;
+        const target =
+          active && (active.tagName === 'TEXTAREA' || active.isContentEditable)
+            ? active
+            : container.querySelector<HTMLTextAreaElement>('textarea') ??
+              document.querySelector<HTMLTextAreaElement>('textarea.ime-input, textarea[data-ime]');
+        if (!target) return;
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          target.focus();
+        }
+      };
+      document.addEventListener(
+        'compositionend',
+        (ev) => {
+          const el = ev.target as HTMLTextAreaElement | null;
+          if (el && el.tagName === 'TEXTAREA') {
+            queueMicrotask(() => {
+              if (el.value.length > 0) el.value = '';
+            });
+          }
+        },
+        true,
+      );
+      container.addEventListener(
+        'touchend',
+        (ev) => {
+          if (ev.touches.length === 0) {
+            window.setTimeout(focusAndroidInput, 25);
+          }
+        },
+        { passive: true },
+      );
+    }
     const updateNotice = tauriRuntime
       ? new UpdateNotice(updateNoticeActions(wasm))
       : null;
@@ -251,6 +284,18 @@ function updateNoticeActions(bridge: unknown): UpdateNoticeActions {
  * 전역 단축키 핸들러 — InputHandler.active 여부와 무관하게 동작해야 하는 단축키.
  * 예: 문서 미로드 상태에서도 Alt+N(새 문서), Ctrl+O(열기) 등.
  */
+const HANGUL_KEY_MAP: Record<string, string> = {
+  'ㅁ': 'a', 'ㅠ': 'b', 'ㅊ': 'c', 'ㅇ': 'd', 'ㄷ': 'e', 'ㄹ': 'f', 'ㅎ': 'g',
+  'ㅗ': 'h', 'ㅑ': 'i', 'ㅓ': 'j', 'ㅏ': 'k', 'ㅣ': 'l', 'ㅡ': 'm', 'ㅜ': 'n',
+  'ㅐ': 'o', 'ㅔ': 'p', 'ㅂ': 'q', 'ㄱ': 'r', 'ㄴ': 's', 'ㅅ': 't', 'ㅕ': 'u',
+  'ㅍ': 'v', 'ㅈ': 'w', 'ㅌ': 'x', 'ㅛ': 'y', 'ㅋ': 'z',
+};
+
+function normalizeShortcutKey(key: string): string {
+  const lower = key.toLowerCase();
+  return HANGUL_KEY_MAP[lower] ?? lower;
+}
+
 function setupGlobalShortcuts(): void {
   document.addEventListener('keydown', (e) => {
     // input/textarea 등 편집 가능 요소 내부에서는 무시
@@ -268,26 +313,26 @@ function setupGlobalShortcuts(): void {
 
     const primaryModifier = hasPrimaryModifier(e, desktopPlatform);
 
-    const normalizedKey = normalizeHangulKey(e.key);
+    const key = normalizeShortcutKey(e.key);
 
-    // Alt+N / Alt+ㅜ → 새 문서 (문서 미로드 상태에서도 동작)
+    // Alt+단축키(한글 자모 포함)
     if (e.altKey && !primaryModifier && !e.shiftKey) {
-      if (normalizedKey === 'n') {
+      if (key === 'n') {
         e.preventDefault();
         dispatcher.dispatch('file:new-doc');
         return;
       }
-      if (normalizedKey === 'g') {
+      if (key === 'g') {
         e.preventDefault();
         dispatcher.dispatch('edit:goto');
         return;
       }
-      if (normalizedKey === 'l') {
+      if (key === 'l') {
         e.preventDefault();
         dispatcher.dispatch('format:char-shape');
         return;
       }
-      if (normalizedKey === 't') {
+      if (key === 't') {
         e.preventDefault();
         dispatcher.dispatch('format:para-shape');
         return;
@@ -296,7 +341,6 @@ function setupGlobalShortcuts(): void {
 
     if (primaryModifier) {
       let commandId: string | null = null;
-      const key = normalizedKey;
       if (e.shiftKey && !e.altKey && key === 'n') commandId = 'file:new-window';
       else if (!e.shiftKey && e.altKey && key === 'o') commandId = 'file:open-recent';
       else if (!e.shiftKey && !e.altKey && key === 'o') commandId = 'file:open';
