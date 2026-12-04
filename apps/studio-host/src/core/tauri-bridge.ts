@@ -354,7 +354,11 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   // Keep each document transaction exclusive; internal safety saves share its lock.
   private async withDocumentOperation<T>(operation: () => Promise<T>): Promise<T> {
     if (this.documentOperationPending) {
-      throw new Error(t('hop.save.busy'));
+      if (this.isAndroidPlatform()) {
+        this.documentOperationPending = false;
+      } else {
+        throw new Error(t('hop.save.busy'));
+      }
     }
     this.documentOperationPending = true;
     try {
