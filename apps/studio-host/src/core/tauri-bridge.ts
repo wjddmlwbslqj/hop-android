@@ -3,6 +3,7 @@ import type { DocumentInfo } from '@/upstream/core';
 import { readFile, remove, stat, writeFile } from '@tauri-apps/plugin-fs';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { finiteFileSize, readFileInChunks, writeFileInChunks } from './chunked-fs';
+import { printWebViewOnAndroid, resolveAndroidDisplayName } from './android-bridge';
 import { loadDocumentForOpen } from './document-open';
 import { detectDesktopPlatform } from './platform';
 import { t } from '../hop-i18n';
@@ -73,6 +74,13 @@ export interface DesktopLoadPayload {
   message: string;
 }
 
+export interface ActiveDocumentMeta {
+  docId: string | null;
+  sourcePath: string | null;
+  format: DocumentFormat;
+  fileName: string;
+}
+
 export interface DesktopBridgeApi {
   openDocumentFromDialog(): Promise<DesktopLoadPayload | null>;
   openDocumentByPath(path: string): Promise<DesktopLoadPayload | null>;
@@ -95,6 +103,9 @@ export interface DesktopBridgeApi {
   hasUnsavedChanges(): boolean;
   markDocumentDirty(): void;
   confirmWindowClose(): Promise<boolean>;
+  getActiveDocumentMeta(): ActiveDocumentMeta;
+  syncActiveTabDocument(meta: ActiveDocumentMeta & { dirty: boolean }): void;
+  clearActiveTabDocument(): void;
 }
 
 export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
@@ -126,7 +137,12 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   async openDocumentByPath(path: string): Promise<DesktopLoadPayload | null> {
-    return this.withDocumentOperation(() => this.openDocumentPath(path));
+    return this.withDocumentOperation(() => {
+      if (this.isAndroidPlatform() && this.docId) {
+        this.dirty = false;
+      }
+      return this.openDocumentPath(path);
+    });
   }
 
   private async openDocumentPath(path: string): Promise<DesktopLoadPayload | null> {
@@ -254,7 +270,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   private async exportPdf(): Promise<string | null> {
     this.ensureDocumentLoaded();
     if (this.isAndroidPlatform()) {
-      window.print();
+      if (!printWebViewOnAndroid(this.fileName || t('hop.window.untitled'))) {
+        window.print();
+      }
       return null;
     }
     const targetPath = await this.selectSavePath(this.suggestedPdfName(), t('hop.save.filterPdf'), ['pdf']);
@@ -278,7 +296,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   async printCurrentWebview(): Promise<void> {
     if (this.isAndroidPlatform()) {
-      window.print();
+      if (!printWebViewOnAndroid(this.fileName || t('hop.window.untitled'))) {
+        window.print();
+      }
       return;
     }
     await this.withDocumentOperation(() => this.invoke<void>('print_webview'));
@@ -300,12 +320,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   async listRecentDocuments(): Promise<RecentDocument[]> {
-    if (this.isAndroidPlatform()) return [];
     return this.invoke<RecentDocument[]>('list_recent_documents');
   }
 
   async clearRecentDocuments(): Promise<void> {
-    if (this.isAndroidPlatform()) return;
     await this.invoke<void>('clear_recent_documents');
   }
 
@@ -350,6 +368,33 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     });
   }
 
+  getActiveDocumentMeta(): ActiveDocumentMeta {
+    return {
+      docId: this.docId,
+      sourcePath: this.sourcePath,
+      format: this.sourceFormat,
+      fileName: this.fileName,
+    };
+  }
+
+  syncActiveTabDocument(meta: ActiveDocumentMeta & { dirty: boolean }): void {
+    this.docId = meta.docId;
+    this.sourcePath = meta.sourcePath;
+    this.sourceFormat = meta.format;
+    this.fileName = meta.fileName;
+    this.dirty = meta.dirty;
+    this.updateDocumentTitle();
+  }
+
+  clearActiveTabDocument(): void {
+    this.docId = null;
+    this.sourcePath = null;
+    this.sourceFormat = 'hwp';
+    this.fileName = '';
+    this.dirty = false;
+    this.updateDocumentTitle();
+  }
+
   // A password or native dialog can stay open while Finder/menu events arrive.
   // Keep each document transaction exclusive; internal safety saves share its lock.
   private async withDocumentOperation<T>(operation: () => Promise<T>): Promise<T> {
@@ -382,8 +427,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     }
   }
 
-  private async recordRecentDocument(path: string): Promise<void> {
-    await this.invoke<void>('record_recent_document', { path }).catch((error: unknown) => {
+  private async recordRecentDocument(path: string, fileName?: string): Promise<void> {
+    const args = fileName ? { path, fileName } : { path };
+    await this.invoke<void>('record_recent_document', args).catch((error: unknown) => {
       console.warn('[TauriBridge] recent document update failed:', error);
     });
   }
@@ -623,9 +669,15 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return 'document.hwp';
   }
 
-  private async openContentUri(uri: string): Promise<DesktopLoadPayload | null> {
+  private async openContentUri(
+    uri: string,
+    preferredFileName?: string,
+  ): Promise<DesktopLoadPayload | null> {
     const bytes = await readFile(uri);
-    const fileName = this.extractFileNameFromUri(uri);
+    const fileName =
+      preferredFileName?.trim() ||
+      resolveAndroidDisplayName(uri) ||
+      this.extractFileNameFromUri(uri);
     const previousDocId = this.docId;
     if (previousDocId && this.isAndroidContentDoc(previousDocId)) {
       this.docId = null;
@@ -643,6 +695,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     this.dirty = false;
     this.fileName = fileName;
     this.updateDocumentTitle();
+    await this.recordRecentDocument(uri, fileName);
     if (previousDocId && !this.isAndroidContentDoc(previousDocId)) {
       await this.closeNativeDocument(previousDocId);
     }
@@ -664,8 +717,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     this.revision += 1;
     this.dirty = false;
     this.requiresPasswordForSave = false;
-    this.fileName = this.extractFileNameFromUri(targetUri);
+    this.fileName =
+      resolveAndroidDisplayName(targetUri) || this.extractFileNameFromUri(targetUri);
     this.updateDocumentTitle();
+    await this.recordRecentDocument(targetUri, this.fileName);
     return {
       docId: this.docId,
       sourcePath: this.sourcePath,

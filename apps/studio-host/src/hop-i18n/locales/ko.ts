@@ -31,6 +31,7 @@ const catalog = {
   "hop.status.loadingFonts": "폰트 로딩 중... ({loaded}/{total})",
   "hop.status.initError": "초기화 오류: {error}",
   "hop.status.loadingFile": "파일 로딩 중...",
+  "hop.status.optimizingImage": "이미지 최적화 중...",
   "hop.status.fileLoadFailed": "파일 로드 실패: {error}",
   "hop.status.creatingDocument": "새 문서 생성 중...",
   "hop.status.createDocumentFailed": "새 문서 생성 실패: {error}",

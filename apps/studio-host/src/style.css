@@ -47,6 +47,7 @@ body {
 #icon-toolbar,
 #style-bar,
 #status-bar,
+#hop-doc-tabs,
 button {
   -webkit-user-select: none;
   user-select: none;
@@ -60,6 +61,75 @@ button {
   overflow: visible !important;
   pointer-events: auto !important;
   touch-action: auto !important;
+}
+
+.md-sub.open > .md-sub-panel {
+  display: block;
+}
+
+#hop-doc-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--color-border-light, #d0d7de);
+  background: var(--color-surface-raised, #f6f8fa);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+#hop-doc-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.hop-doc-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text, #1f2328);
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.hop-doc-tab.is-active {
+  border-color: var(--color-primary, #0969da);
+  background: var(--color-surface, #ffffff);
+  font-weight: 600;
+}
+
+.hop-doc-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hop-doc-tab-close,
+.hop-doc-tab-add,
+.hop-doc-tab-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border-light, #d0d7de);
+  border-radius: 4px;
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #1f2328);
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
 /* Smooth horizontal swipe for toolbars on narrow Android screens */
@@ -80,7 +150,10 @@ button {
 
   #icon-toolbar button,
   #style-bar button,
-  #menu-bar button {
+  #menu-bar button,
+  .hop-doc-tab,
+  .hop-doc-tab-add,
+  .hop-doc-tab-open {
     min-height: 36px;
     flex-shrink: 0;
   }

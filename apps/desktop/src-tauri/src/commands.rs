@@ -151,8 +151,12 @@ pub fn clear_recent_documents(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn record_recent_document(app: AppHandle, path: String) -> Result<(), String> {
-    recent_documents::record_document(&app, &PathBuf::from(path))
+pub fn record_recent_document(
+    app: AppHandle,
+    path: String,
+    file_name: Option<String>,
+) -> Result<(), String> {
+    recent_documents::record_document_entry(&app, &path, file_name.as_deref())
 }
 
 #[tauri::command]

@@ -11,6 +11,7 @@ const RECENT_DOCUMENTS_PER_PAGE = 5;
 interface HomeScreenActions {
   openFile(): void;
   createNewDocument(): void;
+  onBeforeDocumentReplace?: () => void;
   onDocumentLoaded(payload: unknown): void;
   setMessage(message: string): void;
 }
@@ -262,6 +263,7 @@ export class HomeScreen {
 
     try {
       this.actions.setMessage(t('hop.status.loadingFile'));
+      this.actions.onBeforeDocumentReplace?.();
       const payload = await this.bridge.openDocumentByPath(documentInfo.path);
       if (payload) this.actions.onDocumentLoaded(payload);
     } catch (error) {

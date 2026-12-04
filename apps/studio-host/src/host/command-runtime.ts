@@ -4,7 +4,6 @@ import {
   CommandDispatcher,
   CommandRegistry,
   formatCommands,
-  insertCommands,
   pageCommands,
   tableCommands,
   toolCommands,
@@ -14,6 +13,7 @@ import type { CommandDef, CommandServices, EditorContext, EditorEditMode } from 
 import type { DocumentDirtyState, EventBus, WasmBridge } from '@/upstream/core';
 import { editCommands } from '@/command/commands/edit';
 import { fileCommands } from '@/command/commands/file';
+import { insertCommands } from '../command/commands/insert';
 import { assertUniqueCommandIds } from '../command/replace-upstream-commands';
 import { toolbarLabelsCommand } from './toolbar-labels';
 import { languageCommands } from './language';

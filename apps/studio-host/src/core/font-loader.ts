@@ -48,24 +48,32 @@ export async function loadWebFonts(
   const fileToNames = mapFontAliases(toLoad);
   let completed = 0;
   const total = toLoad.length;
-  for (const font of toLoad) {
-    try {
-      for (const name of fileToNames.get(font.file) ?? [font.name]) {
-        const face = new FontFace(
-          name,
-          `url("${font.file}") format("${font.format ?? 'woff2'}")`,
-          font.unicodeRange ? { unicodeRange: font.unicodeRange } : undefined,
+  await Promise.all(
+    toLoad.map(async (font) => {
+      try {
+        const names = fileToNames.get(font.file) ?? [font.name];
+        const loaded = await Promise.all(
+          names.map(async (name) => {
+            const face = new FontFace(
+              name,
+              `url("${font.file}") format("${font.format ?? 'woff2'}")`,
+              font.unicodeRange ? { unicodeRange: font.unicodeRange } : undefined,
+            );
+            return face.load();
+          }),
         );
-        document.fonts.add(await face.load());
+        for (const face of loaded) {
+          document.fonts.add(face);
+        }
+        loadedFiles.add(font.file);
+      } catch {
+        // Missing fonts degrade to CSS fallback families; document loading should continue.
+      } finally {
+        completed += 1;
+        onProgress?.(completed, total);
       }
-      loadedFiles.add(font.file);
-    } catch {
-      // Missing fonts degrade to CSS fallback families; document loading should continue.
-    } finally {
-      completed += 1;
-      onProgress?.(completed, total);
-    }
-  }
+    }),
+  );
 }
 
 async function hydrateDetectedFonts(targetFonts: Set<string>): Promise<void> {

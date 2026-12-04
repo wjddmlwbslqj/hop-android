@@ -28,6 +28,7 @@ const catalog = {
   "hop.status.loadingFonts": "Loading fonts... ({loaded}/{total})",
   "hop.status.initError": "Initialization error: {error}",
   "hop.status.loadingFile": "Loading file...",
+  "hop.status.optimizingImage": "Optimizing image...",
   "hop.status.fileLoadFailed": "Failed to load the file: {error}",
   "hop.status.creatingDocument": "Creating a new document...",
   "hop.status.createDocumentFailed": "Failed to create a new document: {error}",

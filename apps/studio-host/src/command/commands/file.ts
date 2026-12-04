@@ -1,6 +1,7 @@
 import { fileCommands as upstreamFileCommands } from '@/upstream/commands';
 import type { CommandDef, CommandServices } from '@/upstream/commands';
 import type { DesktopBridgeApi } from '@/core/tauri-bridge';
+import { detectDesktopPlatform } from '@/core/platform';
 import { openPrintDialog } from '@/ui/print-dialog';
 import { openRecentDocumentsDialog } from '@/ui/recent-documents-dialog';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
@@ -101,6 +102,7 @@ const desktopCommands = new Map<string, CommandDef>([
     if (!desktop) return upstream('file:open').execute(services);
 
     await runDesktopAction(services, t('hop.action.openFile'), async () => {
+      services.eventBus.emit('before-document-replace');
       const payload = await desktop.openDocumentFromDialog();
       if (payload) services.eventBus.emit('desktop-document-loaded', payload);
     });
@@ -126,6 +128,7 @@ const desktopCommands = new Map<string, CommandDef>([
       }
 
       emitStatus(services, t('hop.status.loadingFile'));
+      services.eventBus.emit('before-document-replace');
       const payload = await desktop.openDocumentByPath(selected.path);
       if (payload) services.eventBus.emit('desktop-document-loaded', payload);
     });
@@ -166,26 +169,32 @@ const desktopCommands = new Map<string, CommandDef>([
     });
   })],
   ['file:print', withDesktopOverride('file:print', async (services) => {
-    const statusEl = document.getElementById('sb-message');
-    const previousStatus = statusEl?.textContent || '';
-    const desktop = desktopBridge(services.wasm);
-
-    try {
-      await openPrintDialog(services.wasm, {
-        onStatus: (message) => {
-          if (statusEl) statusEl.textContent = message;
-          emitStatus(services, message);
-        },
-        print: desktop ? () => desktop.printCurrentWebview() : undefined,
-      });
-      if (statusEl) statusEl.textContent = previousStatus;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (statusEl) statusEl.textContent = t('hop.status.printFailed', { message });
-      alert(t('hop.status.printFailedAlert', { message }));
-    }
+    await runPrintableDialog(services, desktopBridge(services.wasm));
   })],
 ]);
+
+async function runPrintableDialog(
+  services: CommandServices,
+  desktop: DesktopFileBridge | null,
+): Promise<void> {
+  const statusEl = document.getElementById('sb-message');
+  const previousStatus = statusEl?.textContent || '';
+
+  try {
+    await openPrintDialog(services.wasm, {
+      onStatus: (message) => {
+        if (statusEl) statusEl.textContent = message;
+        emitStatus(services, message);
+      },
+      print: desktop ? () => desktop.printCurrentWebview() : undefined,
+    });
+    if (statusEl) statusEl.textContent = previousStatus;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (statusEl) statusEl.textContent = t('hop.status.printFailed', { message });
+    alert(t('hop.status.printFailedAlert', { message }));
+  }
+}
 
 const hopOnlyCommands: CommandDef[] = [
   {
@@ -193,6 +202,10 @@ const hopOnlyCommands: CommandDef[] = [
     label: t('hop.menu.newWindow'),
     shortcutLabel: 'Ctrl+Shift+N',
     async execute(services) {
+      if (detectDesktopPlatform() === 'android') {
+        services.eventBus.emit('create-new-tab');
+        return;
+      }
       const desktop = desktopBridge(services.wasm);
       if (!desktop) {
         window.open(window.location.href, '_blank');
@@ -209,6 +222,11 @@ const hopOnlyCommands: CommandDef[] = [
       const desktop = desktopBridge(services.wasm);
       if (!desktop) {
         alert(t('hop.status.pdfDesktopOnly'));
+        return;
+      }
+
+      if (detectDesktopPlatform() === 'android') {
+        await runPrintableDialog(services, desktop);
         return;
       }
 

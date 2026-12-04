@@ -251,6 +251,20 @@ describe('local fonts', () => {
     expect(addedFamilies).toEqual(['동시 폰트']);
     expect(invokeMock.mock.calls.filter(([command]) => command === 'read_local_font')).toHaveLength(1);
   });
+
+  it('skips list_local_fonts IPC on Android and returns an empty catalog', async () => {
+    (globalThis as { window?: unknown }).window = { __TAURI_INTERNALS__: {} };
+    const { hydrateDesktopPlatform, resetDesktopPlatformOverride } = await import('./platform');
+    await hydrateDesktopPlatform(async () => 'android');
+    try {
+      const { detectLocalFonts, getLocalFonts } = await import('./local-fonts');
+      await expect(detectLocalFonts()).resolves.toEqual([]);
+      expect(getLocalFonts()).toEqual([]);
+      expect(invokeMock).not.toHaveBeenCalledWith('list_local_fonts');
+    } finally {
+      resetDesktopPlatformOverride();
+    }
+  });
 });
 
 function installBinaryFontEnvironment(addedFamilies: string[], deletedFamilies: string[] = []) {

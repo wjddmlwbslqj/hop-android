@@ -28,7 +28,10 @@ import { enhanceCustomSelects } from '@/ui/custom-select';
 import { UpdateNotice, type UpdateNoticeActions } from '@/ui/update-notice';
 import { HomeScreen } from '@/ui/home-screen';
 import type { DesktopBridgeApi } from '@/core/tauri-bridge';
+import { normalizeHangulKey } from '@/command/shortcut-map';
 import { createCommandRuntime } from './host/command-runtime';
+import { installAndroidExternalLinkInterceptor } from './core/android-bridge';
+import { DocumentTabManager, type DocumentTabEntry } from './core/document-tabs';
 import { createRendererSession } from './host/renderer-session';
 
 const wasm = createBridge();
@@ -60,6 +63,7 @@ let inputHandler: InputHandler | null = null;
 let toolbar: Toolbar | null = null;
 let ruler: Ruler | null = null;
 let homeScreen: HomeScreen | null = null;
+let tabManager: DocumentTabManager | null = null;
 
 // 상태 바 요소
 const sbMessage = () => document.getElementById('sb-message')!;
@@ -103,6 +107,9 @@ async function initialize(): Promise<void> {
       },
       createNewDocument: () => {
         dispatcher.dispatch('file:new-doc');
+      },
+      onBeforeDocumentReplace: () => {
+        tabManager?.snapshotActiveTab();
       },
       onDocumentLoaded: (payload) => {
         eventBus.emit('desktop-document-loaded', payload);
@@ -225,33 +232,23 @@ async function initialize(): Promise<void> {
         });
       });
     });
-    // 외부 클릭 시 스플릿 메뉴 닫기
-    document.addEventListener('mousedown', () => {
-      document.querySelectorAll('.tb-split.open').forEach(s => s.classList.remove('open'));
+    document.addEventListener('mousedown', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.tb-split')) {
+        document.querySelectorAll('.tb-split.open').forEach((s) => s.classList.remove('open'));
+      }
+      if (!target?.closest('#menu-bar .md-sub')) {
+        document.querySelectorAll('#menu-bar .md-sub.open').forEach((s) => s.classList.remove('open'));
+      }
     });
+    setupTouchMenuSubmenus();
 
     setupFileInput();
     setupZoomControls();
     setupEventListeners();
     setupGlobalShortcuts();
-    if (desktopPlatform === 'android' && typeof createImageBitmap === 'function') {
-      document.addEventListener(
-        'change',
-        async (ev) => {
-          const input = ev.target as HTMLInputElement | null;
-          if (!input || input.type !== 'file' || input.id === 'file-input') return;
-          const file = input.files?.[0];
-          if (!file || !file.type.startsWith('image/')) return;
-          try {
-            const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-            bitmap.close();
-          } catch {
-            // Ignore orientation probe failures on unsupported formats
-          }
-        },
-        true,
-      );
-    }
+    setupTabManager();
+    setupAndroidHandlers(container);
     const updateNotice = tauriRuntime
       ? new UpdateNotice(updateNoticeActions(wasm))
       : null;
@@ -282,6 +279,182 @@ async function initialize(): Promise<void> {
   }
 }
 
+function setupTouchMenuSubmenus(): void {
+  const menuBar = document.getElementById('menu-bar');
+  if (!menuBar) return;
+  menuBar.querySelectorAll('.md-sub').forEach((sub) => {
+    sub.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('.md-sub-panel')) return;
+      if (sub.classList.contains('disabled')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const shouldOpen = !sub.classList.contains('open');
+      menuBar.querySelectorAll('.md-sub.open').forEach((openSub) => {
+        if (openSub !== sub) openSub.classList.remove('open');
+      });
+      sub.classList.toggle('open', shouldOpen);
+    });
+  });
+}
+
+function safeExportHwpBytes(): Uint8Array {
+  try {
+    return wasm.exportHwp();
+  } catch {
+    return new Uint8Array();
+  }
+}
+
+function setupTabManager(): void {
+  const desktopBridge = wasm as Partial<DesktopBridgeApi>;
+  tabManager = new DocumentTabManager(eventBus, {
+    exportHwpBytes: () => safeExportHwpBytes(),
+    restoreTabDocument: async (tab: DocumentTabEntry) => {
+      if (!tab.bytes || tab.bytes.byteLength === 0) return;
+      const docInfo = await loadDocumentForOpen(wasm, tab.bytes, tab.title);
+      if (!docInfo) return;
+      desktopBridge.syncActiveTabDocument?.({
+        docId: tab.docId,
+        sourcePath: tab.sourcePath,
+        format: tab.format,
+        fileName: tab.title,
+        dirty: tab.dirty,
+      });
+      await initializeDocument(
+        docInfo,
+        t('ui.sbMessage.filePages', { p1: tab.title, p2: docInfo.pageCount }),
+      );
+      if (tab.dirty) {
+        documentState.markDirty('tab-restored');
+      }
+    },
+    createBlankTabDocument: async () => {
+      const hasUnsaved = (wasm as DirtyAwareBridge).hasUnsavedChanges?.() ?? false;
+      if (!hasUnsaved || desktopPlatform !== 'android') {
+        const payload = await createDesktopDocument(wasm);
+        if (payload) {
+          await initializeDocument(payload.docInfo, payload.message);
+          const activeMeta = desktopBridge.getActiveDocumentMeta?.();
+          return {
+            title: activeMeta?.fileName || wasm.fileName || t('hop.window.untitled'),
+            docId: activeMeta?.docId ?? null,
+            bytes: null,
+            docInfo: payload.docInfo,
+          };
+        }
+        if (isTauriRuntime() && desktopPlatform !== 'android') {
+          return null;
+        }
+      }
+      const docInfo = wasm.createNewDocument();
+      const title = wasm.fileName || t('hop.window.untitled');
+      const docId = desktopPlatform === 'android' ? `android-new-${Date.now()}` : null;
+      if (desktopPlatform === 'android') {
+        desktopBridge.syncActiveTabDocument?.({
+          docId,
+          sourcePath: null,
+          format: 'hwp',
+          fileName: title,
+          dirty: false,
+        });
+      }
+      await initializeDocument(docInfo, t('ui.sbMessage.newDocPages', { p1: docInfo.pageCount }));
+      return { title, docId, bytes: null, docInfo };
+    },
+    openFileInNewTab: async () => {
+      dispatcher.dispatch('file:open');
+    },
+    onAllTabsClosed: async () => {
+      inputHandler?.deactivate();
+      toolbar?.setEnabled(false);
+      documentState.markClean('tabs-closed');
+      desktopBridge.clearActiveTabDocument?.();
+      void homeScreen?.refresh(false);
+    },
+  });
+
+  const studioRoot = document.getElementById('studio-root');
+  const iconToolbarEl = document.getElementById('icon-toolbar');
+  if (studioRoot) {
+    tabManager.mount(studioRoot, iconToolbarEl);
+  }
+
+  eventBus.on('before-document-replace', () => {
+    tabManager?.snapshotActiveTab();
+  });
+  eventBus.on('create-new-tab', () => {
+    void tabManager?.createNewTab();
+  });
+  eventBus.on('document-dirty-changed', () => {
+    if (!tabManager?.isSwitching()) {
+      tabManager?.syncActiveMetadata({ dirty: documentState.isDirty() });
+    }
+  });
+  eventBus.on('desktop-document-saved', (payload) => {
+    const saved = payload as { docId?: string; sourcePath?: string | null } | undefined;
+    const activeMeta = desktopBridge.getActiveDocumentMeta?.();
+    tabManager?.syncActiveMetadata({
+      dirty: false,
+      title: activeMeta?.fileName || wasm.fileName,
+      ...(saved?.docId ? { docId: saved.docId } : {}),
+      ...(saved?.sourcePath !== undefined ? { sourcePath: saved.sourcePath } : {}),
+    });
+  });
+}
+
+function setupAndroidHandlers(container: HTMLElement): void {
+  if (desktopPlatform !== 'android') return;
+
+  installAndroidExternalLinkInterceptor();
+
+  const focusAndroidInput = () => {
+    if (!inputHandler?.isActive()) return;
+    const active = document.activeElement as HTMLElement | null;
+    const target =
+      active && (active.tagName === 'TEXTAREA' || active.isContentEditable)
+        ? active
+        : container.querySelector<HTMLTextAreaElement>('textarea') ??
+          document.querySelector<HTMLTextAreaElement>('textarea.ime-input, textarea[data-ime]');
+    if (!target) return;
+    try {
+      target.focus({ preventScroll: true });
+    } catch {
+      target.focus();
+    }
+  };
+
+  document.addEventListener(
+    'compositionend',
+    (ev) => {
+      const el = ev.target as HTMLTextAreaElement | null;
+      if (el && el.tagName === 'TEXTAREA') {
+        queueMicrotask(() => {
+          if (el.value.length > 0) el.value = '';
+        });
+      }
+    },
+    true,
+  );
+
+  container.addEventListener(
+    'touchend',
+    (ev) => {
+      if (ev.touches.length > 0) return;
+      const target = ev.target as HTMLElement | null;
+      if (
+        target?.closest(
+          '#menu-bar, #icon-toolbar, #style-bar, #status-bar, #hop-doc-tabs, button, input, select',
+        )
+      ) {
+        return;
+      }
+      window.setTimeout(focusAndroidInput, 25);
+    },
+    { passive: true },
+  );
+}
+
 function updateNoticeActions(bridge: unknown): UpdateNoticeActions {
   const desktop = bridge as Partial<
     Pick<DesktopBridgeApi, 'startUpdateInstall' | 'restartToApplyUpdate'>
@@ -295,22 +468,6 @@ function updateNoticeActions(bridge: unknown): UpdateNoticeActions {
       ? () => desktop.restartToApplyUpdate!()
       : undefined,
   };
-}
-
-/**
- * 전역 단축키 핸들러 — InputHandler.active 여부와 무관하게 동작해야 하는 단축키.
- * 예: 문서 미로드 상태에서도 Alt+N(새 문서), Ctrl+O(열기) 등.
- */
-const HANGUL_KEY_MAP: Record<string, string> = {
-  'ㅁ': 'a', 'ㅠ': 'b', 'ㅊ': 'c', 'ㅇ': 'd', 'ㄷ': 'e', 'ㄹ': 'f', 'ㅎ': 'g',
-  'ㅗ': 'h', 'ㅑ': 'i', 'ㅓ': 'j', 'ㅏ': 'k', 'ㅣ': 'l', 'ㅡ': 'm', 'ㅜ': 'n',
-  'ㅐ': 'o', 'ㅔ': 'p', 'ㅂ': 'q', 'ㄱ': 'r', 'ㄴ': 's', 'ㅅ': 't', 'ㅕ': 'u',
-  'ㅍ': 'v', 'ㅈ': 'w', 'ㅌ': 'x', 'ㅛ': 'y', 'ㅋ': 'z',
-};
-
-function normalizeShortcutKey(key: string): string {
-  const lower = key.toLowerCase();
-  return HANGUL_KEY_MAP[lower] ?? lower;
 }
 
 function setupGlobalShortcuts(): void {
@@ -330,7 +487,7 @@ function setupGlobalShortcuts(): void {
 
     const primaryModifier = hasPrimaryModifier(e, desktopPlatform);
 
-    const key = normalizeShortcutKey(e.key);
+    const key = normalizeHangulKey(e.key);
 
     // Alt+N / Alt+ㅜ → 새 문서 (문서 미로드 상태에서도 동작)
     if (e.altKey && !primaryModifier && !e.shiftKey) {
@@ -596,6 +753,18 @@ async function initializeDocument(
     inputHandler?.activateWithCaretPosition();
 
     documentState.markClean('document-initialized');
+    if (tabManager && !tabManager.isSwitching()) {
+      const activeMeta = (wasm as Partial<DesktopBridgeApi>).getActiveDocumentMeta?.();
+      tabManager.upsertActiveDocument({
+        docId: activeMeta?.docId ?? null,
+        title: activeMeta?.fileName || wasm.fileName || displayName,
+        sourcePath: activeMeta?.sourcePath ?? null,
+        format: activeMeta?.format ?? (wasm.getSourceFormat() === 'hwpx' ? 'hwpx' : 'hwp'),
+        dirty: false,
+        bytes: null,
+        docInfo,
+      });
+    }
   } catch (error) {
     console.error('[initDoc] 오류:', error);
     if (window.innerWidth < 768) alert(t('hop.status.initError', { error: String(error) }));
@@ -616,6 +785,7 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
   try {
     if (!await canReplaceCurrentDocument(options.skipUnsavedGuard)) return;
 
+    tabManager?.snapshotActiveTab();
     msg.textContent = t('hop.status.loadingFile');
     const startTime = performance.now();
     const data = new Uint8Array(await file.arrayBuffer());
@@ -645,6 +815,7 @@ async function createNewDocument(): Promise<void> {
   documentReplacementPending = true;
   const msg = sbMessage();
   try {
+    tabManager?.snapshotActiveTab();
     msg.textContent = t('hop.status.creatingDocument');
     const payload = await createDesktopDocument(wasm);
     if (payload) {

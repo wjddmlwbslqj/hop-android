@@ -2,6 +2,10 @@ import type { CommandDispatcher } from '@/upstream/commands';
 import type { EventBus } from '@/upstream/core';
 import { isTauriRuntime } from '@/core/bridge-factory';
 import { findLatestSupportedDocumentPath, hasSupportedDocumentPath } from '@/core/document-files';
+import {
+  subscribeAndroidOpenIntent,
+  takePendingAndroidOpenIntents,
+} from './android-bridge';
 import type { DesktopBridgeApi, DesktopLoadPayload, DesktopUpdateState } from './tauri-bridge';
 import { t } from '../hop-i18n';
 
@@ -74,6 +78,15 @@ export async function setupDesktopEvents({
     });
   });
 
+  subscribeAndroidOpenIntent((intent) => {
+    void openLatestDesktopDocument({
+      bridge: desktop,
+      eventBus,
+      paths: [intent.uri],
+      setMessage,
+    });
+  });
+
   await currentWindow.listen('tauri://drag-enter', (event) => {
     const payload = event.payload as { paths?: string[] };
     if (hasSupportedDocumentPath(payload.paths ?? [])) {
@@ -95,10 +108,11 @@ export async function setupDesktopEvents({
   });
 
   const pending = await desktop.takePendingOpenPaths?.();
+  const pendingAndroid = takePendingAndroidOpenIntents().map((intent) => intent.uri);
   await openLatestDesktopDocument({
     bridge: desktop,
     eventBus,
-    paths: pending ?? [],
+    paths: [...(pending ?? []), ...pendingAndroid],
     setMessage,
   });
 
@@ -202,6 +216,7 @@ async function openLatestDesktopDocument({
 
   try {
     setMessage(t('hop.status.loadingFile'));
+    eventBus.emit('before-document-replace');
     const loaded = await bridge.openDocumentByPath(path);
     if (loaded) eventBus.emit('desktop-document-loaded', loaded);
   } catch (error) {

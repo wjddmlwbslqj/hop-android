@@ -56,6 +56,15 @@ describe('shortcut-map', () => {
       defaultShortcuts,
     )).toBeNull();
   });
+
+  it('maps F7 and Alt+F10 to registered HOP/upstream command IDs', () => {
+    installNavigator({ platform: 'Win32', userAgent: 'Windows NT 10.0' });
+
+    expect(matchShortcut(keyEvent({ key: 'F7', code: 'F7' }), defaultShortcuts)).toBe('file:page-setup');
+    expect(
+      matchShortcut(keyEvent({ key: 'F10', code: 'F10', altKey: true }), defaultShortcuts),
+    ).toBe('insert:symbols');
+  });
 });
 
 function installNavigator(value: Pick<Navigator, 'platform' | 'userAgent'>): void {

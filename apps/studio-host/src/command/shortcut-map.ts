@@ -45,8 +45,8 @@ const hopShortcuts: [ShortcutDef, string][] = [
   [{ key: 'l', alt: true }, 'format:char-shape'],
   [{ key: 't', alt: true }, 'format:para-shape'],
   [{ key: 'F6' }, 'format:style-dialog'],
-  [{ key: 'F7' }, 'page:page-setup'],
-  [{ key: 'F10', alt: true }, 'insert:symbol'],
+  [{ key: 'F7' }, 'file:page-setup'],
+  [{ key: 'F10', alt: true }, 'insert:symbols'],
 ];
 
 const hopShortcutKeys = new Set(hopShortcuts.map(([shortcut]) => shortcutKey(shortcut)));

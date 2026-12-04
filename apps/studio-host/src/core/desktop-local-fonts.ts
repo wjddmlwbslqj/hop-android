@@ -7,6 +7,7 @@ import type {
 } from '@/upstream/local-fonts';
 import { REGISTERED_FONTS } from './font-catalog';
 import { filterAuthoringFontFamilies, isAuthoringBlockedFontFamily } from './font-authoring-policy';
+import { detectDesktopPlatform } from './platform';
 
 export interface LocalFontEntry {
   family: string;
@@ -42,6 +43,12 @@ export function clearStoredDesktopFonts(): void {
 
 export async function detectDesktopFontEntries(force = false): Promise<LocalFontEntry[]> {
   if (cachedFontEntries && !force) return cachedFontEntries;
+  if (detectDesktopPlatform() === 'android') {
+    cachedFontEntries = [];
+    detectedAt = new Date().toISOString();
+    lastError = null;
+    return cachedFontEntries;
+  }
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     const entries = await invoke<LocalFontEntry[]>('list_local_fonts');

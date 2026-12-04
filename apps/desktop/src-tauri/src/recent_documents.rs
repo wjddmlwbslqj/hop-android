@@ -32,6 +32,15 @@ pub fn record_document(app: &AppHandle, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+pub fn record_document_entry(
+    app: &AppHandle,
+    path: &str,
+    file_name: Option<&str>,
+) -> Result<(), String> {
+    record_document_entry_at(&store_path(app)?, path, file_name)?;
+    Ok(())
+}
+
 fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
@@ -45,9 +54,44 @@ fn list_documents_at(store_path: &Path) -> Result<Vec<RecentDocument>, String> {
     Ok(store
         .documents
         .into_iter()
-        .filter(|document| is_existing_supported_document(&document.path))
+        .filter(|document| {
+            is_content_uri(&document.path) || is_existing_supported_document(&document.path)
+        })
         .take(MAX_RECENT_DOCUMENTS)
         .collect())
+}
+
+fn record_document_entry_at(
+    store_path: &Path,
+    raw_path: &str,
+    display_name: Option<&str>,
+) -> Result<bool, String> {
+    let trimmed_path = raw_path.trim();
+    if trimmed_path.is_empty() {
+        return Ok(false);
+    }
+    if !is_content_uri(trimmed_path) {
+        return record_document_at(store_path, Path::new(trimmed_path));
+    }
+
+    let file_name = display_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| extract_content_uri_file_name(trimmed_path));
+
+    let mut documents = list_documents_at(store_path)?;
+    documents.retain(|document| !same_document_path(&document.path, trimmed_path));
+    documents.insert(
+        0,
+        RecentDocument {
+            path: trimmed_path.to_string(),
+            file_name,
+        },
+    );
+    documents.truncate(MAX_RECENT_DOCUMENTS);
+    write_store(store_path, &RecentDocumentStore { documents })?;
+    Ok(true)
 }
 
 fn record_document_at(store_path: &Path, path: &Path) -> Result<bool, String> {
@@ -97,6 +141,53 @@ fn write_store(store_path: &Path, store: &RecentDocumentStore) -> Result<(), Str
         .map_err(|e| crate::ui_text::text_with("recent.saveFailed", &[&e]))?;
     fs::write(store_path, content)
         .map_err(|e| crate::ui_text::text_with("recent.saveFailed", &[&e]))
+}
+
+fn is_content_uri(path: &str) -> bool {
+    path.trim_start()
+        .get(.."content://".len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("content://"))
+}
+
+fn extract_content_uri_file_name(uri: &str) -> String {
+    let decoded = percent_decode_utf8(uri);
+    decoded
+        .split(['/', ':'])
+        .filter(|segment| !segment.is_empty())
+        .next_back()
+        .filter(|segment| {
+            let lower = segment.to_ascii_lowercase();
+            lower.ends_with(".hwp") || lower.ends_with(".hwpx")
+        })
+        .map(str::to_string)
+        .unwrap_or_else(|| "document.hwp".to_string())
+}
+
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_value(bytes[i + 1]), hex_value(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn is_existing_supported_document(path: &str) -> bool {
@@ -243,5 +334,24 @@ mod tests {
             list_documents_at(&store).unwrap(),
             Vec::<RecentDocument>::new()
         );
+    }
+
+    #[test]
+    fn record_document_entry_tracks_content_uris_with_display_name_and_deduplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("recent.json");
+        let uri_one = "content://com.android.externalstorage.documents/document/primary%3ADownload%2Freport.hwp";
+        let uri_two = "content://com.google.android.apps.docs.storage/document/acc%3D1%3Bdoc%3D42";
+
+        assert!(record_document_entry_at(&store, uri_one, None).unwrap());
+        assert!(record_document_entry_at(&store, uri_two, Some("계약서.hwpx")).unwrap());
+        assert!(record_document_entry_at(&store, uri_one, Some("수정된보고서.hwp")).unwrap());
+
+        let documents = list_documents_at(&store).unwrap();
+        assert_eq!(documents.len(), 2);
+        assert_eq!(documents[0].path, uri_one);
+        assert_eq!(documents[0].file_name, "수정된보고서.hwp");
+        assert_eq!(documents[1].path, uri_two);
+        assert_eq!(documents[1].file_name, "계약서.hwpx");
     }
 }

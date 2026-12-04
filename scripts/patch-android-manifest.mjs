@@ -1,43 +1,385 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const manifestPath = join(
+const defaultAndroidMainDir = join(
   repoRoot,
-  'apps/desktop/src-tauri/gen/android/app/src/main/AndroidManifest.xml',
+  'apps/desktop/src-tauri/gen/android/app/src/main',
 );
 
-if (!existsSync(manifestPath)) {
-  console.error(`[android] AndroidManifest.xml not found at ${manifestPath}`);
-  process.exit(1);
-}
+const HWP_MIME_TYPES = [
+  'application/x-hwp',
+  'application/haansofthwp',
+  'application/vnd.hancom.hwp',
+  'application/vnd.hancom.hwpx',
+  'application/octet-stream',
+];
 
-let xml = readFileSync(manifestPath, 'utf8');
+const VIEW_INTENT_FILTER = [
+  '            <intent-filter>',
+  '                <action android:name="android.intent.action.VIEW" />',
+  '                <category android:name="android.intent.category.DEFAULT" />',
+  '                <category android:name="android.intent.category.BROWSABLE" />',
+  '                <data android:scheme="content" />',
+  '                <data android:scheme="file" />',
+  ...HWP_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
+  '            </intent-filter>',
+].join('\n');
 
-if (!xml.includes('application/x-hwp')) {
-  const intentFilter = `
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:mimeType="application/x-hwp" />
-                <data android:mimeType="application/haansofthwp" />
-                <data android:mimeType="application/vnd.hancom.hwp" />
-                <data android:mimeType="application/vnd.hancom.hwpx" />
-                <data android:mimeType="application/octet-stream" />
-            </intent-filter>
-`;
+const SEND_INTENT_FILTER = [
+  '            <intent-filter>',
+  '                <action android:name="android.intent.action.SEND" />',
+  '                <category android:name="android.intent.category.DEFAULT" />',
+  ...HWP_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
+  '            </intent-filter>',
+].join('\n');
+
+const MAIN_ACTIVITY_MARKER = '__HOP_ANDROID__';
+
+function patchAndroidManifest(manifestPath) {
+  if (!existsSync(manifestPath)) {
+    throw new Error(`AndroidManifest.xml not found at ${manifestPath}`);
+  }
+  let xml = readFileSync(manifestPath, 'utf8');
+  const additions = [];
+  if (!xml.includes('android.intent.action.VIEW') || !xml.includes('application/x-hwp')) {
+    additions.push(VIEW_INTENT_FILTER);
+  }
+  if (!xml.includes('android.intent.action.SEND')) {
+    additions.push(SEND_INTENT_FILTER);
+  }
+  if (additions.length === 0) return false;
+
   const closingActivity = '</activity>';
   const idx = xml.indexOf(closingActivity);
-  if (idx !== -1) {
-    xml = xml.slice(0, idx) + intentFilter + '        ' + xml.slice(idx);
-    writeFileSync(manifestPath, xml, 'utf8');
-    console.log('[android] Patched AndroidManifest.xml with HWP/HWPX intent filters.');
+  if (idx === -1) {
+    throw new Error(`Closing </activity> tag not found in ${manifestPath}`);
   }
-} else {
-  console.log('[android] AndroidManifest.xml already contains HWP/HWPX intent filters.');
+  xml = `${xml.slice(0, idx)}${additions.join('\n')}\n        ${xml.slice(idx)}`;
+  writeFileSync(manifestPath, xml, 'utf8');
+  return true;
+}
+
+function patchFileProviderPaths(filePathsPath) {
+  const requiredEntries = [
+    '  <files-path name="hop_files" path="." />',
+    '  <cache-path name="hop_cache" path="." />',
+  ];
+
+  if (!existsSync(filePathsPath)) {
+    mkdirSync(dirname(filePathsPath), { recursive: true });
+    const initialXml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<paths xmlns:android="http://schemas.android.com/apk/res/android">',
+      '  <external-path name="my_images" path="." />',
+      '  <cache-path name="my_cache_images" path="." />',
+      ...requiredEntries,
+      '</paths>',
+      '',
+    ].join('\n');
+    writeFileSync(filePathsPath, initialXml, 'utf8');
+    return true;
+  }
+
+  let xml = readFileSync(filePathsPath, 'utf8');
+  const missing = requiredEntries.filter((entry) => {
+    const tagMatch = entry.match(/name="([^"]+)"/);
+    return tagMatch ? !xml.includes(`name="${tagMatch[1]}"`) : !xml.includes(entry.trim());
+  });
+  if (missing.length === 0) return false;
+
+  const closingPaths = '</paths>';
+  const idx = xml.indexOf(closingPaths);
+  if (idx === -1) {
+    throw new Error(`Closing </paths> tag not found in ${filePathsPath}`);
+  }
+  xml = `${xml.slice(0, idx)}${missing.join('\n')}\n${xml.slice(idx)}`;
+  writeFileSync(filePathsPath, xml, 'utf8');
+  return true;
+}
+
+function findMainActivityPath(javaRoot) {
+  if (!existsSync(javaRoot)) return null;
+  const stack = [javaRoot];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.name === 'MainActivity.kt') {
+        return fullPath;
+      }
+    }
+  }
+  return null;
+}
+
+function buildMainActivitySource(packageDeclaration) {
+  return `${packageDeclaration}
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+class MainActivity : TauriActivity() {
+  private val pendingLock = Any()
+  private val pendingIntents = mutableListOf<Pair<String, String?>>()
+  private val displayNameCache = mutableMapOf<String, String>()
+  @Volatile
+  private var attachedWebView: WebView? = null
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+    intent?.let { captureIncomingIntent(it, notifyWebView = false) }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    captureIncomingIntent(intent, notifyWebView = true)
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    attachedWebView = webView
+    webView.addJavascriptInterface(HopAndroidBridge(), "${MAIN_ACTIVITY_MARKER}")
+  }
+
+  private fun captureIncomingIntent(intent: Intent, notifyWebView: Boolean) {
+    val uri = extractIncomingUri(intent) ?: return
+    val uriString = uri.toString()
+    if (uriString.isBlank()) return
+
+    if ((intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+      try {
+        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      } catch (_: SecurityException) {
+      } catch (_: UnsupportedOperationException) {
+      }
+    }
+
+    val fileName = queryDisplayName(uri)
+    synchronized(pendingLock) {
+      if (!fileName.isNullOrBlank()) {
+        displayNameCache[uriString] = fileName
+      }
+      if (!notifyWebView || attachedWebView == null) {
+        pendingIntents.add(uriString to fileName)
+        return
+      }
+    }
+    dispatchOpenIntentToWebView(uriString, fileName)
+  }
+
+  private fun extractIncomingUri(intent: Intent): Uri? {
+    return when (intent.action) {
+      Intent.ACTION_VIEW -> intent.data
+      Intent.ACTION_SEND -> extractStreamUri(intent)
+      else -> null
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun extractStreamUri(intent: Intent): Uri? {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    } else {
+      intent.getParcelableExtra(Intent.EXTRA_STREAM)
+    }
+  }
+
+  private fun queryDisplayName(uri: Uri): String? {
+    if (uri.scheme == "file") {
+      return uri.lastPathSegment
+    }
+    return try {
+      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun dispatchOpenIntentToWebView(uriString: String, fileName: String?) {
+    val detailJson = JSONObject().apply {
+      put("uri", uriString)
+      if (!fileName.isNullOrBlank()) {
+        put("fileName", fileName)
+      }
+    }.toString()
+    val script = "window.dispatchEvent(new CustomEvent('hop-android-open-uri', { detail: $detailJson }));"
+    runOnUiThread {
+      attachedWebView?.evaluateJavascript(script, null)
+    }
+  }
+
+  private inner class HopAndroidBridge {
+    @JavascriptInterface
+    fun takePendingIntentsJson(): String {
+      val items = synchronized(pendingLock) {
+        if (pendingIntents.isEmpty()) return "[]"
+        val copy = pendingIntents.toList()
+        pendingIntents.clear()
+        copy
+      }
+      val array = JSONArray()
+      for ((uri, fileName) in items) {
+        array.put(
+          JSONObject().apply {
+            put("uri", uri)
+            if (!fileName.isNullOrBlank()) {
+              put("fileName", fileName)
+            }
+          },
+        )
+      }
+      return array.toString()
+    }
+
+    @JavascriptInterface
+    fun getDisplayName(uriString: String): String {
+      synchronized(pendingLock) {
+        displayNameCache[uriString]?.let { return it }
+      }
+      val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return ""
+      val resolved = queryDisplayName(parsed) ?: ""
+      if (resolved.isNotBlank()) {
+        synchronized(pendingLock) {
+          displayNameCache[uriString] = resolved
+        }
+      }
+      return resolved
+    }
+
+    @JavascriptInterface
+    fun openExternalUrl(url: String, chooseApp: Boolean): Boolean {
+      val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+      val scheme = parsed.scheme?.lowercase() ?: return false
+      if (scheme !in setOf("http", "https", "mailto")) return false
+      return try {
+        val baseIntent = Intent(Intent.ACTION_VIEW, parsed).apply {
+          addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val launchIntent = if (chooseApp) {
+          Intent.createChooser(baseIntent, null)
+        } else {
+          baseIntent
+        }
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(launchIntent)
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    @JavascriptInterface
+    fun shareBase64File(
+      base64Data: String,
+      fileName: String,
+      mimeType: String,
+      mode: String,
+    ): Boolean {
+      return try {
+        val safeName = File(fileName).name.ifBlank { "document" }
+        val shareDir = File(cacheDir, "shared").apply { mkdirs() }
+        val targetFile = File(shareDir, safeName)
+        targetFile.writeBytes(Base64.decode(base64Data, Base64.DEFAULT))
+        val contentUri = FileProvider.getUriForFile(
+          this@MainActivity,
+          "$packageName.fileprovider",
+          targetFile,
+        )
+        val safeMime = mimeType.ifBlank { "application/octet-stream" }
+        val baseIntent = if (mode == "view") {
+          Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(contentUri, safeMime)
+          }
+        } else {
+          Intent(Intent.ACTION_SEND).apply {
+            type = safeMime
+            putExtra(Intent.EXTRA_STREAM, contentUri)
+          }
+        }
+        baseIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val chooser = Intent.createChooser(baseIntent, safeName).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(chooser)
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    @JavascriptInterface
+    fun printWebView(jobName: String): Boolean {
+      val webView = attachedWebView ?: return false
+      val safeJobName = jobName.trim().ifEmpty { "HOP" }
+      runOnUiThread {
+        val printManager = getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return@runOnUiThread
+        val adapter = webView.createPrintDocumentAdapter(safeJobName)
+        printManager.print(safeJobName, adapter, PrintAttributes.Builder().build())
+      }
+      return true
+    }
+  }
+}
+`;
+}
+
+function patchMainActivity(javaRoot) {
+  const activityPath = findMainActivityPath(javaRoot);
+  if (!activityPath) return false;
+  const existing = readFileSync(activityPath, 'utf8');
+  if (existing.includes(MAIN_ACTIVITY_MARKER)) return false;
+
+  const packageLine = existing
+    .split(/\r?\n/)
+    .find((line) => line.trim().startsWith('package '))
+    ?.trim();
+  if (!packageLine) {
+    throw new Error(`Package declaration not found in ${activityPath}`);
+  }
+  writeFileSync(activityPath, buildMainActivitySource(packageLine), 'utf8');
+  return true;
+}
+
+export function patchAndroidProject(androidMainDir = defaultAndroidMainDir) {
+  const manifestChanged = patchAndroidManifest(join(androidMainDir, 'AndroidManifest.xml'));
+  const filePathsChanged = patchFileProviderPaths(join(androidMainDir, 'res/xml/file_paths.xml'));
+  const activityChanged = patchMainActivity(join(androidMainDir, 'java'));
+  return { manifestChanged, filePathsChanged, activityChanged };
+}
+
+const isCliInvocation =
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+
+if (isCliInvocation) {
+  try {
+    const result = patchAndroidProject();
+    console.log('[android] Patched Android project:', result);
+  } catch (error) {
+    console.error(`[android] ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
 }

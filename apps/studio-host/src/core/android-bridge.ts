@@ -1,0 +1,194 @@
+import { detectDesktopPlatform } from './platform';
+
+export interface HopAndroidNativeBridge {
+  takePendingIntentsJson?(): string;
+  getDisplayName?(uri: string): string;
+  openExternalUrl?(url: string, chooseApp: boolean): boolean;
+  shareBase64File?(base64Data: string, fileName: string, mimeType: string, mode: 'view' | 'share'): boolean;
+  printWebView?(jobName: string): boolean;
+}
+
+export interface AndroidOpenIntent {
+  uri: string;
+  fileName?: string;
+}
+
+type AndroidWindow = Window & {
+  __HOP_ANDROID__?: HopAndroidNativeBridge;
+};
+
+const ANDROID_OPEN_URI_EVENT = 'hop-android-open-uri';
+const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
+
+function getAndroidWindow(): AndroidWindow | null {
+  return typeof window === 'undefined' ? null : (window as AndroidWindow);
+}
+
+function getNativeBridge(): HopAndroidNativeBridge | null {
+  if (detectDesktopPlatform() !== 'android') return null;
+  return getAndroidWindow()?.__HOP_ANDROID__ ?? null;
+}
+
+function isAllowedExternalUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return ALLOWED_EXTERNAL_PROTOCOLS.has(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
+
+function encodeBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = bytes.subarray(offset, offset + chunkSize);
+    parts.push(String.fromCharCode(...chunk));
+  }
+  return btoa(parts.join(''));
+}
+
+function normalizeIntentItem(raw: unknown): AndroidOpenIntent | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as { uri?: unknown; fileName?: unknown };
+  if (typeof candidate.uri !== 'string' || !candidate.uri.trim()) return null;
+  const fileName =
+    typeof candidate.fileName === 'string' && candidate.fileName.trim()
+      ? candidate.fileName.trim()
+      : undefined;
+  return { uri: candidate.uri.trim(), ...(fileName ? { fileName } : {}) };
+}
+
+export function takePendingAndroidOpenIntents(): AndroidOpenIntent[] {
+  const bridge = getNativeBridge();
+  if (!bridge?.takePendingIntentsJson) return [];
+  try {
+    const rawJson = bridge.takePendingIntentsJson();
+    if (!rawJson) return [];
+    const parsed = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizeIntentItem)
+      .filter((item): item is AndroidOpenIntent => item !== null);
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeAndroidOpenIntent(
+  handler: (intent: AndroidOpenIntent) => void,
+): () => void {
+  const win = getAndroidWindow();
+  if (!win || typeof win.addEventListener !== 'function') return () => {};
+  const listener = (event: Event) => {
+    const intent = normalizeIntentItem((event as CustomEvent).detail);
+    if (intent) handler(intent);
+  };
+  win.addEventListener(ANDROID_OPEN_URI_EVENT, listener);
+  return () => {
+    win.removeEventListener?.(ANDROID_OPEN_URI_EVENT, listener);
+  };
+}
+
+export function resolveAndroidDisplayName(uri: string): string | null {
+  const bridge = getNativeBridge();
+  if (!bridge?.getDisplayName) return null;
+  try {
+    const name = bridge.getDisplayName(uri);
+    return typeof name === 'string' && name.trim() ? name.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function openExternalUrlOnAndroid(url: string, chooseApp = true): boolean {
+  if (!isAllowedExternalUrl(url)) return false;
+  const bridge = getNativeBridge();
+  if (!bridge?.openExternalUrl) return false;
+  try {
+    return Boolean(bridge.openExternalUrl(url, chooseApp));
+  } catch {
+    return false;
+  }
+}
+
+export function printWebViewOnAndroid(jobName: string): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.printWebView) return false;
+  try {
+    return Boolean(bridge.printWebView(jobName));
+  } catch {
+    return false;
+  }
+}
+
+export function openOrShareFileOnAndroid(
+  bytes: Uint8Array,
+  fileName: string,
+  mimeType: string,
+  mode: 'view' | 'share' = 'share',
+): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.shareBase64File) return false;
+  try {
+    return Boolean(bridge.shareBase64File(encodeBase64(bytes), fileName, mimeType, mode));
+  } catch {
+    return false;
+  }
+}
+
+export function installAndroidExternalLinkInterceptor(): () => void {
+  const win = getAndroidWindow();
+  const bridge = getNativeBridge();
+  if (!win || !bridge?.openExternalUrl) return () => {};
+
+  const originalOpen = win.open;
+
+  win.open = ((url?: string | URL, target?: string, features?: string): Window | null => {
+    const rawUrl = url instanceof URL ? url.href : typeof url === 'string' ? url : '';
+    if (rawUrl && isAllowedExternalUrl(rawUrl)) {
+      openExternalUrlOnAndroid(rawUrl, true);
+      return null;
+    }
+    if (rawUrl === '' || rawUrl === 'about:blank') {
+      const delegateExternalUrl = (href: string) => {
+        if (isAllowedExternalUrl(href)) {
+          openExternalUrlOnAndroid(href, true);
+        }
+      };
+      return {
+        opener: null,
+        closed: false,
+        close: () => undefined,
+        focus: () => undefined,
+        location: {
+          replace: delegateExternalUrl,
+          assign: delegateExternalUrl,
+        },
+      } as unknown as Window;
+    }
+    return originalOpen.call(win, url, target, features);
+  }) as typeof win.open;
+
+  const handleAnchorClick = (event: MouseEvent) => {
+    const target = event.target as Element | null;
+    const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const href = anchor.getAttribute('href') ?? '';
+    const resolved = anchor.href || href;
+    if (!isAllowedExternalUrl(resolved)) return;
+    event.preventDefault();
+    openExternalUrlOnAndroid(resolved, true);
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', handleAnchorClick, true);
+  }
+
+  return () => {
+    win.open = originalOpen;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('click', handleAnchorClick, true);
+    }
+  };
+}

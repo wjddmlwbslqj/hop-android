@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashBytes } from './chunked-fs';
+import { hydrateDesktopPlatform, resetDesktopPlatformOverride } from './platform';
 import { TauriBridge } from './tauri-bridge';
 
 const passwordPrompt = vi.hoisted(() => vi.fn());
@@ -10,6 +11,8 @@ const saveMock = vi.hoisted(() => vi.fn());
 const openMock = vi.hoisted(() => vi.fn());
 const messageMock = vi.hoisted(() => vi.fn());
 const fsOpenMock = vi.hoisted(() => vi.fn());
+const readFileMock = vi.hoisted(() => vi.fn());
+const writeFileMock = vi.hoisted(() => vi.fn());
 const statMock = vi.hoisted(() => vi.fn());
 const removeMock = vi.hoisted(() => vi.fn());
 const setTitleMock = vi.hoisted(() => vi.fn());
@@ -30,6 +33,8 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 vi.mock('@tauri-apps/plugin-fs', () => ({
   open: fsOpenMock,
+  readFile: readFileMock,
+  writeFile: writeFileMock,
   stat: statMock,
   remove: removeMock,
 }));
@@ -68,10 +73,17 @@ vi.mock('@/core/wasm-bridge', () => ({
 describe('TauriBridge', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetDesktopPlatformOverride();
     setTitleMock.mockReset().mockResolvedValue(undefined);
+    delete (globalThis as { window?: unknown }).window;
     (globalThis as { document?: { title: string } }).document = { title: '' };
     statMock.mockResolvedValue({ size: 3, isFile: true, mtime: new Date('2026-04-23T00:00:00.000Z') });
     removeMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    resetDesktopPlatformOverride();
+    delete (globalThis as { window?: unknown }).window;
   });
 
   it('opens a native document by path, mirrors bytes into wasm, and updates title state', async () => {
@@ -465,8 +477,11 @@ describe('TauriBridge', () => {
     expect(invokeMock).toHaveBeenNthCalledWith(2, 'clear_recent_documents', {});
   });
 
-  it('blocks direct save for HWPX sources', async () => {
+  it('routes direct save for HWPX sources through Save As', async () => {
     const bridge = new TauriBridge();
+    const handle = writeHandle();
+    saveMock.mockResolvedValueOnce('/tmp/converted-source');
+    fsOpenMock.mockResolvedValueOnce(handle);
     applyOpenResult(bridge, {
       docId: 'doc-1',
       fileName: 'source.hwpx',
@@ -477,8 +492,43 @@ describe('TauriBridge', () => {
       dirty: false,
       warnings: [],
     });
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'check_external_modification') {
+        return { changed: false };
+      }
+      if (command === 'prepare_staged_hwp_save') {
+        return '/tmp/converted-source.hwp.hop-save-1.tmp';
+      }
+      if (command === 'commit_staged_hwp_save') {
+        return {
+          docId: 'doc-1',
+          sourcePath: '/tmp/converted-source.hwp',
+          format: 'hwp',
+          revision: 2,
+          dirty: false,
+          warnings: [],
+        };
+      }
+      if (command === 'note_finder_recent_document') {
+        return undefined;
+      }
+      throw new Error(`unexpected command ${command}`);
+    });
 
-    await expect(bridge.saveDocumentFromCommand()).rejects.toThrow('HWPX 원본 저장은 아직 안전하게 지원하지 않습니다');
+    const saved = await bridge.saveDocumentFromCommand();
+
+    expect(saveMock).toHaveBeenCalledWith({
+      defaultPath: 'source.hwp',
+      filters: [{ name: 'HWP 문서', extensions: ['hwp'] }],
+    });
+    expect(saved).toMatchObject({
+      docId: 'doc-1',
+      sourcePath: '/tmp/converted-source.hwp',
+      format: 'hwp',
+      dirty: false,
+    });
+    expect(handle.write).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]));
+    expect(removeMock).toHaveBeenCalledWith('/tmp/converted-source.hwp.hop-save-1.tmp');
   });
 
   it.each([false, true])('saves HWP bytes through native state with encryption guard %s', async (encrypted) => {
@@ -766,6 +816,105 @@ describe('TauriBridge', () => {
     expect(handle.write).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]));
     expect(handle.close).toHaveBeenCalled();
     expect(removeMock).toHaveBeenCalledWith('/tmp/source.hwp.hop-save-deadbeef.tmp');
+  });
+
+  it('proxies Android listRecentDocuments and clearRecentDocuments through native IPC', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const bridge = new TauriBridge();
+    const recent = [{ path: 'content://docs/1', fileName: 'report.hwp' }];
+    invokeMock.mockResolvedValueOnce(recent).mockResolvedValueOnce(undefined);
+
+    await expect(bridge.listRecentDocuments()).resolves.toEqual(recent);
+    await expect(bridge.clearRecentDocuments()).resolves.toBeUndefined();
+
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'list_recent_documents', {});
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'clear_recent_documents', {});
+  });
+
+  it('opens Android content URIs with resolved display names and records recent documents', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const getDisplayName = vi.fn(() => '회의록.hwp');
+    (globalThis as { window?: unknown }).window = { __HOP_ANDROID__: { getDisplayName } };
+    readFileMock.mockResolvedValueOnce(new Uint8Array([1, 2, 3, 4]));
+    invokeMock.mockResolvedValueOnce(undefined);
+
+    const bridge = new TauriBridge();
+    const uri = 'content://com.android.providers.downloads/document/42';
+    const loaded = await bridge.openDocumentByPath(uri);
+
+    expect(getDisplayName).toHaveBeenCalledWith(uri);
+    expect(readFileMock).toHaveBeenCalledWith(uri);
+    expect(getWasmMock(bridge, 'loadDocumentMock')).toHaveBeenCalledWith(new Uint8Array([1, 2, 3, 4]), '회의록.hwp');
+    expect(invokeMock).toHaveBeenCalledWith('record_recent_document', {
+      path: uri,
+      fileName: '회의록.hwp',
+    });
+    expect(bridge.getActiveDocumentMeta()).toEqual({
+      docId: expect.stringMatching(/^android-/),
+      sourcePath: uri,
+      format: 'hwp',
+      fileName: '회의록.hwp',
+    });
+    expect(loaded?.docInfo.pageCount).toBe(2);
+  });
+
+  it('syncs and clears active tab metadata on the desktop bridge', () => {
+    const bridge = new TauriBridge();
+
+    bridge.syncActiveTabDocument({
+      docId: 'doc-tab-2',
+      sourcePath: '/tmp/tab2.hwpx',
+      format: 'hwpx',
+      fileName: 'tab2.hwpx',
+      dirty: true,
+    });
+
+    expect(bridge.getActiveDocumentMeta()).toEqual({
+      docId: 'doc-tab-2',
+      sourcePath: '/tmp/tab2.hwpx',
+      format: 'hwpx',
+      fileName: 'tab2.hwpx',
+    });
+    expect(bridge.hasUnsavedChanges()).toBe(true);
+    expect(document.title).toBe('• tab2.hwpx - HOP');
+
+    bridge.clearActiveTabDocument();
+
+    expect(bridge.getActiveDocumentMeta()).toEqual({
+      docId: null,
+      sourcePath: null,
+      format: 'hwp',
+      fileName: '',
+    });
+    expect(bridge.hasUnsavedChanges()).toBe(false);
+    expect(document.title).toBe('HOP');
+  });
+
+  it('routes Android printCurrentWebview through __HOP_ANDROID__.printWebView with window.print fallback', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const printWebView = vi.fn(() => true);
+    const windowPrint = vi.fn();
+    (globalThis as { window?: unknown }).window = {
+      __HOP_ANDROID__: { printWebView },
+      print: windowPrint,
+    };
+
+    const bridge = new TauriBridge();
+    bridge.syncActiveTabDocument({
+      docId: 'android-1',
+      sourcePath: 'content://docs/1',
+      format: 'hwp',
+      fileName: '보고서.hwp',
+      dirty: false,
+    });
+
+    await bridge.printCurrentWebview();
+    expect(printWebView).toHaveBeenCalledWith('보고서.hwp');
+    expect(windowPrint).not.toHaveBeenCalled();
+
+    printWebView.mockReturnValueOnce(false);
+    await bridge.printCurrentWebview();
+    expect(windowPrint).toHaveBeenCalledOnce();
   });
 });
 

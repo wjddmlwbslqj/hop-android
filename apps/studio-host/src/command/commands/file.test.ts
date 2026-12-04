@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hydrateDesktopPlatform, resetDesktopPlatformOverride } from '@/core/platform';
 import { fileCommands } from './file';
 
 const upstreamOpen = vi.hoisted(() => vi.fn());
@@ -42,6 +43,7 @@ vi.mock('@/ui/recent-documents-dialog', () => ({
 describe('file command desktop overrides', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetDesktopPlatformOverride();
     openPrintDialog.mockReset();
     openRecentDocumentsDialog.mockReset();
     (globalThis as { alert?: unknown }).alert = vi.fn();
@@ -49,6 +51,10 @@ describe('file command desktop overrides', () => {
     (globalThis as { document?: unknown }).document = {
       getElementById: vi.fn(() => ({ textContent: 'ready' })),
     };
+  });
+
+  afterEach(() => {
+    resetDesktopPlatformOverride();
   });
 
   it('falls back to upstream open when no desktop bridge is available', async () => {
@@ -242,6 +248,69 @@ describe('file command desktop overrides', () => {
 
     expect(wasm.clearRecentDocuments).toHaveBeenCalledOnce();
     expect(eventBus.emit).toHaveBeenCalledWith('desktop-status', '최근 문서를 지웠습니다');
+  });
+
+  it('emits before-document-replace before opening from desktop dialog', async () => {
+    const loaded = { docInfo: { pageCount: 1 }, message: 'loaded' };
+    const eventBus = { emit: vi.fn() };
+    const openDocumentFromDialog = vi.fn().mockResolvedValue(loaded);
+    const wasm = desktopBridge({ openDocumentFromDialog });
+
+    await command('file:open').execute(services({ wasm, eventBus }) as never);
+
+    expect(eventBus.emit).toHaveBeenCalledWith('before-document-replace');
+    expect(eventBus.emit.mock.invocationCallOrder[0]).toBeLessThan(
+      openDocumentFromDialog.mock.invocationCallOrder[0],
+    );
+    expect(eventBus.emit).toHaveBeenCalledWith('desktop-document-loaded', loaded);
+  });
+
+  it('emits create-new-tab for file:new-window on android without creating a desktop window', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const eventBus = { emit: vi.fn() };
+    const createNewWindow = vi.fn();
+    const wasm = desktopBridge({ createNewWindow });
+
+    await command('file:new-window').execute(services({ wasm, eventBus }) as never);
+
+    expect(eventBus.emit).toHaveBeenCalledWith('create-new-tab');
+    expect(createNewWindow).not.toHaveBeenCalled();
+    expect((globalThis.window as unknown as { open: ReturnType<typeof vi.fn> }).open).not.toHaveBeenCalled();
+  });
+
+  it('calls desktop.createNewWindow for file:new-window on non-android platforms', async () => {
+    await hydrateDesktopPlatform(async () => 'linux');
+    const eventBus = { emit: vi.fn() };
+    const createNewWindow = vi.fn().mockResolvedValue('win-2');
+    const wasm = desktopBridge({ createNewWindow });
+
+    await command('file:new-window').execute(services({ wasm, eventBus }) as never);
+
+    expect(createNewWindow).toHaveBeenCalledOnce();
+    expect(eventBus.emit).not.toHaveBeenCalledWith('create-new-tab');
+  });
+
+  it('routes file:export-pdf on android through openPrintDialog and desktop.printCurrentWebview', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const eventBus = { emit: vi.fn() };
+    const printCurrentWebview = vi.fn().mockResolvedValue(undefined);
+    const exportPdfFromCommand = vi.fn();
+    const wasm = desktopBridge({ printCurrentWebview, exportPdfFromCommand });
+    openPrintDialog.mockImplementation(async (_wasm, options: { print?: () => Promise<void> }) => {
+      await options.print?.();
+    });
+
+    await command('file:export-pdf').execute(services({ wasm, eventBus }) as never);
+
+    expect(openPrintDialog).toHaveBeenCalledWith(
+      wasm,
+      expect.objectContaining({
+        onStatus: expect.any(Function),
+        print: expect.any(Function),
+      }),
+    );
+    expect(printCurrentWebview).toHaveBeenCalledOnce();
+    expect(exportPdfFromCommand).not.toHaveBeenCalled();
   });
 });
 
