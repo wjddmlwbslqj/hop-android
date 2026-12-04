@@ -86,6 +86,30 @@ export function matchShortcut(
   return null;
 }
 
+const NO_DOCUMENT_SHORTCUT_COMMANDS = new Set([
+  'file:new-doc',
+  'file:new-window',
+  'file:open',
+  'file:open-recent',
+  'file:save',
+  'file:save-as',
+  'file:print',
+]);
+
+export function matchGlobalShortcut(
+  event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>,
+  isEditorActive: boolean,
+): string | null {
+  const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
+  const isFunctionKey = /^F([1-9]|1[0-2])$/i.test(event.key);
+  if (!hasModifier && !isFunctionKey) return null;
+
+  const commandId = matchShortcut(event, defaultShortcuts);
+  if (!commandId) return null;
+  if (!isEditorActive && !NO_DOCUMENT_SHORTCUT_COMMANDS.has(commandId)) return null;
+  return commandId;
+}
+
 function shortcutKey(shortcut: ShortcutDef): string {
   return [
     shortcut.key.toLowerCase(),

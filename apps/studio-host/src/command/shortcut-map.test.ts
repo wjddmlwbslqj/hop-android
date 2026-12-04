@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultShortcuts, matchShortcut } from './shortcut-map';
+import { defaultShortcuts, matchGlobalShortcut, matchShortcut } from './shortcut-map';
 import { resetDesktopPlatformOverride } from '../core/platform';
 
 describe('shortcut-map', () => {
@@ -64,6 +64,30 @@ describe('shortcut-map', () => {
     expect(
       matchShortcut(keyEvent({ key: 'F10', code: 'F10', altKey: true }), defaultShortcuts),
     ).toBe('insert:symbols');
+  });
+
+  it('matches global editor and no-doc shortcuts consistently with matchGlobalShortcut', () => {
+    installNavigator({ platform: 'Win32', userAgent: 'Windows NT 10.0' });
+
+    expect(matchGlobalShortcut(keyEvent({ key: 'F7', code: 'F7' }), true)).toBe('file:page-setup');
+    expect(matchGlobalShortcut(keyEvent({ key: 'F10', code: 'F10', altKey: true }), true)).toBe(
+      'insert:symbols',
+    );
+    expect(
+      matchGlobalShortcut(keyEvent({ key: 'ㅜ', code: 'KeyN', ctrlKey: true, shiftKey: true }), true),
+    ).toBe('file:new-window');
+    expect(
+      matchGlobalShortcut(keyEvent({ key: 'n', code: 'KeyN', ctrlKey: true, shiftKey: true }), false),
+    ).toBe('file:new-window');
+    expect(matchGlobalShortcut(keyEvent({ key: 'n', code: 'KeyN', altKey: true }), false)).toBe(
+      'file:new-doc',
+    );
+    expect(
+      matchGlobalShortcut(keyEvent({ key: 'o', code: 'KeyO', ctrlKey: true, altKey: true }), false),
+    ).toBe('file:open-recent');
+    expect(matchGlobalShortcut(keyEvent({ key: 'F7', code: 'F7' }), false)).toBeNull();
+    expect(matchGlobalShortcut(keyEvent({ key: 'l', code: 'KeyL', altKey: true }), false)).toBeNull();
+    expect(matchGlobalShortcut(keyEvent({ key: 'p', code: 'KeyP' }), true)).toBeNull();
   });
 });
 

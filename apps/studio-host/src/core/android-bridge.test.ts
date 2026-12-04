@@ -108,4 +108,22 @@ describe('android-bridge', () => {
     uninstall();
     expect(window.open).toBe(fallbackOpen);
   });
+
+  it('blocks disallowed schemes in intercepted window.open without calling original open', () => {
+    const openExternalUrl = vi.fn(() => true);
+    const fallbackOpen = vi.fn();
+    (globalThis as { window?: unknown }).window = {
+      open: fallbackOpen,
+      __HOP_ANDROID__: { openExternalUrl },
+    };
+
+    const uninstall = installAndroidExternalLinkInterceptor();
+    expect(window.open('file:///etc/passwd', '_blank')).toBeNull();
+    expect(window.open('javascript:alert(1)', '_blank')).toBeNull();
+    expect(window.open('data:text/plain,hi', '_blank')).toBeNull();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    expect(fallbackOpen).not.toHaveBeenCalled();
+
+    uninstall();
+  });
 });

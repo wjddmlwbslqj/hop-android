@@ -94,17 +94,17 @@ export async function optimizeImageForDocument(
       };
     }
 
-    const outputMime = mime === 'image/png' || sourceExt === 'png' ? 'image/png' : 'image/jpeg';
-    const outputExt = outputMime === 'image/png' ? 'png' : 'jpg';
+    const sourceIsPng = mime === 'image/png' || sourceExt === 'png';
     const encoded = await encodeCanvasImage(
       source,
       target.width,
       target.height,
-      outputMime,
+      sourceIsPng,
       jpegQuality,
     );
+    const outputExt = encoded.mime === 'image/png' ? 'png' : 'jpg';
 
-    if (!resized && outputMime === 'image/png' && encoded.byteLength >= file.size) {
+    if (!resized && sourceIsPng && encoded.bytes.byteLength >= file.size) {
       return {
         data: new Uint8Array(await file.arrayBuffer()),
         ext: 'png',
@@ -116,7 +116,7 @@ export async function optimizeImageForDocument(
     }
 
     return {
-      data: encoded,
+      data: encoded.bytes,
       ext: outputExt,
       width: target.width,
       height: target.height,
@@ -174,30 +174,75 @@ async function loadHtmlImage(file: File): Promise<DecodedImageSource> {
   }
 }
 
+interface EncodedCanvasImage {
+  bytes: Uint8Array;
+  mime: 'image/jpeg' | 'image/png';
+}
+
+function canvasHasTransparency(
+  ctx: CanvasDrawContext,
+  width: number,
+  height: number,
+): boolean {
+  if (typeof ctx.getImageData !== 'function') {
+    return true;
+  }
+
+  try {
+    const { data } = ctx.getImageData(0, 0, width, height);
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 255) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function chooseOutputMime(
+  ctx: CanvasDrawContext,
+  width: number,
+  height: number,
+  sourceIsPng: boolean,
+): 'image/jpeg' | 'image/png' {
+  return sourceIsPng && canvasHasTransparency(ctx, width, height) ? 'image/png' : 'image/jpeg';
+}
+
 async function encodeCanvasImage(
   source: DecodedImageSource,
   width: number,
   height: number,
-  outputMime: 'image/jpeg' | 'image/png',
+  sourceIsPng: boolean,
   jpegQuality: number,
-): Promise<Uint8Array> {
-  const quality = outputMime === 'image/jpeg' ? jpegQuality : undefined;
+): Promise<EncodedCanvasImage> {
   if (typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext('2d');
+    const ctx = sourceIsPng
+      ? canvas.getContext('2d', { willReadFrequently: true })
+      : canvas.getContext('2d');
     if (!ctx) throw new Error('이미지 캔버스를 초기화할 수 없습니다.');
     source.draw(ctx, width, height);
+    const outputMime = chooseOutputMime(ctx, width, height, sourceIsPng);
+    const quality = outputMime === 'image/jpeg' ? jpegQuality : undefined;
     const blob = await canvas.convertToBlob({ type: outputMime, quality });
-    return new Uint8Array(await blob.arrayBuffer());
+    return {
+      bytes: new Uint8Array(await blob.arrayBuffer()),
+      mime: outputMime,
+    };
   }
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const ctx = sourceIsPng
+    ? canvas.getContext('2d', { willReadFrequently: true })
+    : canvas.getContext('2d');
   if (!ctx) throw new Error('이미지 캔버스를 초기화할 수 없습니다.');
   source.draw(ctx, width, height);
-
+  const outputMime = chooseOutputMime(ctx, width, height, sourceIsPng);
+  const quality = outputMime === 'image/jpeg' ? jpegQuality : undefined;
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (result) => {
@@ -208,7 +253,10 @@ async function encodeCanvasImage(
       quality,
     );
   });
-  return new Uint8Array(await blob.arrayBuffer());
+  return {
+    bytes: new Uint8Array(await blob.arrayBuffer()),
+    mime: outputMime,
+  };
 }
 
 function resolveExtension(fileName: string, mime: string): string {

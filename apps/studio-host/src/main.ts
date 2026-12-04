@@ -7,7 +7,7 @@ import {
 import { DocumentDirtyState, EventBus, initThemeSync } from '@/upstream/core';
 import type { DocumentInfo } from '@/upstream/core';
 import { createDesktopDocument, setupDesktopEvents } from '@/core/desktop-events';
-import { detectDesktopPlatform, hasPrimaryModifier, hydrateDesktopPlatform } from '@/core/platform';
+import { detectDesktopPlatform, hydrateDesktopPlatform } from '@/core/platform';
 import { CanvasView, Ruler } from '@/upstream/view';
 import {
   CellSelectionRenderer,
@@ -28,7 +28,7 @@ import { enhanceCustomSelects } from '@/ui/custom-select';
 import { UpdateNotice, type UpdateNoticeActions } from '@/ui/update-notice';
 import { HomeScreen } from '@/ui/home-screen';
 import type { DesktopBridgeApi } from '@/core/tauri-bridge';
-import { normalizeHangulKey } from '@/command/shortcut-map';
+import { matchGlobalShortcut } from '@/command/shortcut-map';
 import { createCommandRuntime } from './host/command-runtime';
 import { installAndroidExternalLinkInterceptor } from './core/android-bridge';
 import { DocumentTabManager, type DocumentTabEntry } from './core/document-tabs';
@@ -472,46 +472,32 @@ function updateNoticeActions(bridge: unknown): UpdateNoticeActions {
 
 function setupGlobalShortcuts(): void {
   document.addEventListener('keydown', (e) => {
-    // input/textarea 등 편집 가능 요소 내부에서는 무시
-    const target = e.target as HTMLElement;
+    if (e.defaultPrevented) return;
+
+    const target = e.target;
     if (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement ||
-      target.isContentEditable
+      target instanceof HTMLElement &&
+      (target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target.isContentEditable)
     ) {
       return;
     }
-    // InputHandler가 활성 상태이면 자체 처리에 맡김
-    if (inputHandler?.isActive()) return;
 
-    const primaryModifier = hasPrimaryModifier(e, desktopPlatform);
+    const commandId = matchGlobalShortcut(e, Boolean(inputHandler?.isActive()));
+    if (!commandId) return;
 
-    const key = normalizeHangulKey(e.key);
-
-    // Alt+N / Alt+ㅜ → 새 문서 (문서 미로드 상태에서도 동작)
-    if (e.altKey && !primaryModifier && !e.shiftKey) {
-      if (key === 'n') {
-        e.preventDefault();
-        dispatcher.dispatch('file:new-doc');
-        return;
-      }
+    const commandDispatcher = dispatcher as { isEnabled?: (id: string) => boolean };
+    if (
+      typeof commandDispatcher.isEnabled === 'function' &&
+      !commandDispatcher.isEnabled(commandId)
+    ) {
+      return;
     }
 
-    if (primaryModifier) {
-      let commandId: string | null = null;
-      if (e.shiftKey && !e.altKey && key === 'n') commandId = 'file:new-window';
-      else if (!e.shiftKey && e.altKey && key === 'o') commandId = 'file:open-recent';
-      else if (!e.shiftKey && !e.altKey && key === 'o') commandId = 'file:open';
-      else if (!e.shiftKey && !e.altKey && key === 's') commandId = 'file:save';
-      else if (e.shiftKey && !e.altKey && key === 's') commandId = 'file:save-as';
-      else if (!e.shiftKey && !e.altKey && key === 'p') commandId = 'file:print';
-
-      if (commandId) {
-        e.preventDefault();
-        dispatcher.dispatch(commandId);
-      }
-    }
+    e.preventDefault();
+    dispatcher.dispatch(commandId);
   }, false);
 }
 

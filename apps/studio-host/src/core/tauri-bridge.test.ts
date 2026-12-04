@@ -916,6 +916,37 @@ describe('TauriBridge', () => {
     await bridge.printCurrentWebview();
     expect(windowPrint).toHaveBeenCalledOnce();
   });
+
+  it('strips query and fragment suffixes when deriving filenames from Android content URIs', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const bridge = new TauriBridge();
+    readFileMock.mockResolvedValue(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]));
+    invokeMock.mockResolvedValue(true);
+
+    const queryResult = await bridge.openDocumentByPath('content://provider/docs/report.hwp?version=2');
+    expect(getWasmMock(bridge, 'loadDocumentMock')).toHaveBeenLastCalledWith(
+      expect.any(Uint8Array),
+      'report.hwp',
+    );
+    expect(queryResult?.docInfo.pageCount).toBe(2);
+    expect(invokeMock).toHaveBeenCalledWith('record_recent_document', {
+      path: 'content://provider/docs/report.hwp?version=2',
+      fileName: 'report.hwp',
+    });
+
+    const fragmentResult = await bridge.openDocumentByPath(
+      'content://provider/docs/%EA%B3%84%EC%95%BD%EC%84%9C.hwpx#page=1',
+    );
+    expect(getWasmMock(bridge, 'loadDocumentMock')).toHaveBeenLastCalledWith(
+      expect.any(Uint8Array),
+      '계약서.hwpx',
+    );
+    expect(fragmentResult?.docInfo.pageCount).toBe(3);
+    expect(invokeMock).toHaveBeenCalledWith('record_recent_document', {
+      path: 'content://provider/docs/%EA%B3%84%EC%95%BD%EC%84%9C.hwpx#page=1',
+      fileName: '계약서.hwpx',
+    });
+  });
 });
 
 function readHandle(bytes: ArrayLike<number>) {

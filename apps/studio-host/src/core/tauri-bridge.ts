@@ -655,11 +655,12 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   private extractFileNameFromUri(uri: string): string {
+    const pathPart = uri.split(/[?#]/, 1)[0] || '';
     const decoded = (() => {
       try {
-        return decodeURIComponent(uri);
+        return decodeURIComponent(pathPart);
       } catch {
-        return uri;
+        return pathPart;
       }
     })();
     const lastSegment = decoded.split(/[/:]/).filter(Boolean).pop() || '';

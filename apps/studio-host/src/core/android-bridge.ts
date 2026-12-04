@@ -167,7 +167,7 @@ export function installAndroidExternalLinkInterceptor(): () => void {
         },
       } as unknown as Window;
     }
-    return originalOpen.call(win, url, target, features);
+    return null;
   }) as typeof win.open;
 
   const handleAnchorClick = (event: MouseEvent) => {

@@ -150,7 +150,8 @@ fn is_content_uri(path: &str) -> bool {
 }
 
 fn extract_content_uri_file_name(uri: &str) -> String {
-    let decoded = percent_decode_utf8(uri);
+    let path_part = uri.split(['?', '#']).next().unwrap_or(uri);
+    let decoded = percent_decode_utf8(path_part);
     decoded
         .split(['/', ':'])
         .filter(|segment| !segment.is_empty())
@@ -353,5 +354,21 @@ mod tests {
         assert_eq!(documents[0].file_name, "수정된보고서.hwp");
         assert_eq!(documents[1].path, uri_two);
         assert_eq!(documents[1].file_name, "계약서.hwpx");
+    }
+
+    #[test]
+    fn record_document_entry_strips_query_and_fragment_from_content_uri() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("recent.json");
+        let query_uri = "content://provider/docs/report.hwp?version=2";
+        let fragment_uri = "content://provider/docs/%EA%B3%84%EC%95%BD%EC%84%9C.hwpx#page=1";
+
+        assert!(record_document_entry_at(&store, query_uri, None).unwrap());
+        assert!(record_document_entry_at(&store, fragment_uri, None).unwrap());
+
+        let documents = list_documents_at(&store).unwrap();
+        assert_eq!(documents.len(), 2);
+        assert_eq!(documents[0].file_name, "계약서.hwpx");
+        assert_eq!(documents[1].file_name, "report.hwp");
     }
 }

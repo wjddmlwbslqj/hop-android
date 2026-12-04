@@ -105,4 +105,53 @@ describe('image-optimizer', () => {
     expect(prepared.wasOptimized).toBe(true);
     expect(Array.from(prepared.data)).toEqual([42, 43, 44]);
   });
+
+  it('converts opaque oversized PNG screenshots to JPEG while preserving transparent PNGs', async () => {
+    const close = vi.fn();
+    const drawImage = vi.fn();
+    const convertToBlob = vi.fn().mockResolvedValue({
+      arrayBuffer: async () => new Uint8Array([77, 78, 79]).buffer,
+    });
+    let nextAlpha = 255;
+    const getImageData = vi.fn(() => ({
+      data: new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, nextAlpha]),
+    }));
+
+    globalThis.createImageBitmap = vi.fn().mockResolvedValue({ width: 4032, height: 3024, close });
+    globalThis.OffscreenCanvas = vi.fn(function FakeOffscreenCanvas(
+      this: { width: number; height: number; getContext: () => unknown; convertToBlob: typeof convertToBlob },
+      width: number,
+      height: number,
+    ) {
+      this.width = width;
+      this.height = height;
+      this.getContext = () => ({ drawImage, getImageData });
+      this.convertToBlob = convertToBlob;
+    }) as unknown as typeof OffscreenCanvas;
+
+    const opaqueFile = new File([new Uint8Array([1, 2, 3])], 'screenshot.png', { type: 'image/png' });
+    const opaqueResult = await optimizeImageForDocument(opaqueFile);
+
+    expect(convertToBlob).toHaveBeenLastCalledWith({
+      type: 'image/jpeg',
+      quality: expect.any(Number),
+    });
+    expect(opaqueResult.ext).toBe('jpg');
+    expect(opaqueResult.fileName).toBe('screenshot.jpg');
+    expect(opaqueResult.wasOptimized).toBe(true);
+    expect(Array.from(opaqueResult.data)).toEqual([77, 78, 79]);
+
+    nextAlpha = 0;
+    const transparentFile = new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' });
+    const transparentResult = await optimizeImageForDocument(transparentFile);
+
+    expect(convertToBlob).toHaveBeenLastCalledWith({
+      type: 'image/png',
+      quality: undefined,
+    });
+    expect(transparentResult.ext).toBe('png');
+    expect(transparentResult.fileName).toBe('logo.png');
+    expect(transparentResult.wasOptimized).toBe(true);
+    expect(Array.from(transparentResult.data)).toEqual([77, 78, 79]);
+  });
 });
