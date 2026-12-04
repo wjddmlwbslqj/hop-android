@@ -156,35 +156,72 @@ async function initialize(): Promise<void> {
     new MenuBar(document.getElementById('menu-bar')!, eventBus, dispatcher, registry);
     installNonEditorContextMenuGuards(document);
 
-    // 툴바 내 data-cmd 버튼 클릭 → 커맨드 디스패치
+    // 툴바 내 data-cmd 버튼 클릭/터치 → 커맨드 디스패치 (안드로이드 터치 호환)
     document.querySelectorAll('.tb-btn[data-cmd]').forEach(btn => {
+      let handledByMouse = false;
       btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        handledByMouse = true;
+        const cmd = (btn as HTMLElement).dataset.cmd;
+        if (cmd) dispatcher.dispatch(cmd, { anchorEl: btn as HTMLElement });
+        window.setTimeout(() => { handledByMouse = false; }, 250);
+      });
+      btn.addEventListener('click', (e) => {
+        if (handledByMouse) {
+          handledByMouse = false;
+          return;
+        }
         e.preventDefault();
         const cmd = (btn as HTMLElement).dataset.cmd;
         if (cmd) dispatcher.dispatch(cmd, { anchorEl: btn as HTMLElement });
       });
     });
 
-    // 스플릿 버튼 드롭다운 메뉴
+    // 스플릿 버튼 드롭다운 메뉴 (마우스 + 터치 클릭 지원)
     document.querySelectorAll('.tb-split').forEach(split => {
       const arrow = split.querySelector('.tb-split-arrow');
       if (arrow) {
-        arrow.addEventListener('mousedown', (e) => {
+        let handledArrowMouse = false;
+        const toggleArrow = (e: Event) => {
           e.preventDefault();
           e.stopPropagation();
-          // 다른 열린 메뉴 닫기
           document.querySelectorAll('.tb-split.open').forEach(s => {
             if (s !== split) s.classList.remove('open');
           });
           split.classList.toggle('open');
+        };
+        arrow.addEventListener('mousedown', (e) => {
+          handledArrowMouse = true;
+          toggleArrow(e);
+          window.setTimeout(() => { handledArrowMouse = false; }, 250);
+        });
+        arrow.addEventListener('click', (e) => {
+          if (handledArrowMouse) {
+            handledArrowMouse = false;
+            return;
+          }
+          toggleArrow(e);
         });
       }
       split.querySelectorAll('.tb-split-item[data-cmd]').forEach(item => {
-        item.addEventListener('mousedown', (e) => {
+        let handledItemMouse = false;
+        const runItem = (e: Event) => {
           e.preventDefault();
           split.classList.remove('open');
           const cmd = (item as HTMLElement).dataset.cmd;
           if (cmd) dispatcher.dispatch(cmd, { anchorEl: item as HTMLElement });
+        };
+        item.addEventListener('mousedown', (e) => {
+          handledItemMouse = true;
+          runItem(e);
+          window.setTimeout(() => { handledItemMouse = false; }, 250);
+        });
+        item.addEventListener('click', (e) => {
+          if (handledItemMouse) {
+            handledItemMouse = false;
+            return;
+          }
+          runItem(e);
         });
       });
     });
@@ -197,42 +234,22 @@ async function initialize(): Promise<void> {
     setupZoomControls();
     setupEventListeners();
     setupGlobalShortcuts();
-    if (desktopPlatform === 'android') {
-      const focusAndroidInput = () => {
-        if (!inputHandler?.isActive()) return;
-        const active = document.activeElement as HTMLElement | null;
-        const target =
-          active && (active.tagName === 'TEXTAREA' || active.isContentEditable)
-            ? active
-            : container.querySelector<HTMLTextAreaElement>('textarea') ??
-              document.querySelector<HTMLTextAreaElement>('textarea.ime-input, textarea[data-ime]');
-        if (!target) return;
-        try {
-          target.focus({ preventScroll: true });
-        } catch {
-          target.focus();
-        }
-      };
+    if (desktopPlatform === 'android' && typeof createImageBitmap === 'function') {
       document.addEventListener(
-        'compositionend',
-        (ev) => {
-          const el = ev.target as HTMLTextAreaElement | null;
-          if (el && el.tagName === 'TEXTAREA') {
-            queueMicrotask(() => {
-              if (el.value.length > 0) el.value = '';
-            });
+        'change',
+        async (ev) => {
+          const input = ev.target as HTMLInputElement | null;
+          if (!input || input.type !== 'file' || input.id === 'file-input') return;
+          const file = input.files?.[0];
+          if (!file || !file.type.startsWith('image/')) return;
+          try {
+            const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+            bitmap.close();
+          } catch {
+            // Ignore orientation probe failures on unsupported formats
           }
         },
         true,
-      );
-      container.addEventListener(
-        'touchend',
-        (ev) => {
-          if (ev.touches.length === 0) {
-            window.setTimeout(focusAndroidInput, 25);
-          }
-        },
-        { passive: true },
       );
     }
     const updateNotice = tauriRuntime
@@ -315,26 +332,11 @@ function setupGlobalShortcuts(): void {
 
     const key = normalizeShortcutKey(e.key);
 
-    // Alt+단축키(한글 자모 포함)
+    // Alt+N / Alt+ㅜ → 새 문서 (문서 미로드 상태에서도 동작)
     if (e.altKey && !primaryModifier && !e.shiftKey) {
       if (key === 'n') {
         e.preventDefault();
         dispatcher.dispatch('file:new-doc');
-        return;
-      }
-      if (key === 'g') {
-        e.preventDefault();
-        dispatcher.dispatch('edit:goto');
-        return;
-      }
-      if (key === 'l') {
-        e.preventDefault();
-        dispatcher.dispatch('format:char-shape');
-        return;
-      }
-      if (key === 't') {
-        e.preventDefault();
-        dispatcher.dispatch('format:para-shape');
         return;
       }
     }
