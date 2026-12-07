@@ -92,6 +92,7 @@
           </div>
           <div class="md-sep"></div>
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:toolbar-labels"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.toolbarLabels">도구 상자 라벨 표시</span></div>
+          <div class="md-item" role="menuitemcheckbox" data-cmd="view:page-panel"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.pagePanel">쪽 목록 창</span></div>
           <div class="md-item" data-cmd="view:ctrl-mark"><span class="md-icon icon-ctrl-mark"></span><span class="md-label" data-i18n="command.view.ctrlMark.label">조판 부호</span><span class="md-shortcut">Ctrl+G,C</span></div>
           <div class="md-item" data-cmd="view:para-mark"><span class="md-icon icon-para-mark"></span><span class="md-label" data-i18n="command.view.paraMark.label">문단 부호</span><span class="md-shortcut">Ctrl+G,T</span></div>
           <div class="md-item" data-cmd="view:border-transparent"><span class="md-icon"></span><span class="md-label" data-i18n="command.view.borderTransparent.label">투명 선</span><span class="md-shortcut">Alt+V,T</span></div>
@@ -330,6 +331,12 @@
           </div>
           <div class="md-item disabled" data-cmd="page:new-page-num"><span class="md-icon"></span><span class="md-label" data-i18n="command.page.newPageNum.label">새 번호로 시작</span></div>
           <div class="md-item disabled" data-cmd="page:hide-current"><span class="md-icon"></span><span class="md-label" data-i18n="command.page.hideCurrent.label">현재 쪽만 감추기</span></div>
+          <div class="md-sep"></div>
+          <div class="md-item" data-cmd="page:add-after"><span class="md-icon"></span><span class="md-label" data-i18n="hop.page.addAfter">뒤에 새 쪽 추가</span></div>
+          <div class="md-item" data-cmd="page:duplicate"><span class="md-icon"></span><span class="md-label" data-i18n="hop.page.duplicate">쪽 복제</span></div>
+          <div class="md-item" data-cmd="page:delete"><span class="md-icon"></span><span class="md-label" data-i18n="hop.page.delete">쪽 삭제</span></div>
+          <div class="md-item" data-cmd="page:move-up"><span class="md-icon"></span><span class="md-label" data-i18n="hop.page.moveUp">쪽을 위로 이동</span></div>
+          <div class="md-item" data-cmd="page:move-down"><span class="md-icon"></span><span class="md-label" data-i18n="hop.page.moveDown">쪽을 아래로 이동</span></div>
           <div class="md-sep"></div>
           <div class="md-item" data-cmd="page:break"><span class="md-icon"></span><span class="md-label" data-i18n="command.page.break.label">쪽 나누기</span><span class="md-shortcut">Ctrl+Enter</span></div>
           <div class="md-item disabled" data-cmd="page:column-break"><span class="md-icon"></span><span class="md-label" data-i18n="command.page.columnBreak.label">단 나누기</span><span class="md-shortcut">Ctrl+Shift+Enter</span></div>
@@ -624,12 +631,16 @@
     </div>
 
     <!-- 에디터 영역 (눈금자 포함) -->
-    <div id="editor-area">
-      <div id="ruler-corner"></div>
-      <canvas id="h-ruler"></canvas>
-      <canvas id="v-ruler"></canvas>
-      <div id="scroll-container">
-        <div id="scroll-content"></div>
+    <!-- HOP: 쪽 목록 창과 에디터를 나란히 두는 행. upstream #editor-area 격자는 그대로 둔다. -->
+    <div id="hop-editor-row">
+      <aside id="hop-page-panel" aria-label="쪽 목록 창" data-i18n-aria-label="hop.menu.pagePanel"></aside>
+      <div id="editor-area">
+        <div id="ruler-corner"></div>
+        <canvas id="h-ruler"></canvas>
+        <canvas id="v-ruler"></canvas>
+        <div id="scroll-container">
+          <div id="scroll-content"></div>
+        </div>
       </div>
     </div>
 
@@ -643,6 +654,8 @@
       <span id="sb-field" class="stb-item" style="display:none"></span>
       <span id="sb-message" class="stb-message"></span>
       <span class="stb-right">
+        <button id="sb-page-panel" class="stb-icon-btn" type="button" data-cmd="view:page-panel" aria-pressed="false" title="쪽 목록 창 보이기/숨기기" data-i18n-title="hop.pagePanel.toggle"><span class="hop-page-panel-icon" aria-hidden="true"></span></button>
+        <span class="stb-divider"></span>
         <button id="sb-zoom-fit-width" class="stb-icon-btn" title="폭 맞춤" data-i18n-title="ui.sbZoomFitWidth.tooltip"><span class="tb-sprite icon-zoom-fit-width"></span></button>
         <button id="sb-zoom-fit" class="stb-icon-btn" title="쪽 맞춤" data-i18n-title="ui.sbZoomFit.tooltip"><span class="tb-sprite icon-zoom-fit"></span></button>
         <span class="stb-divider"></span>

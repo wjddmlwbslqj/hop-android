@@ -30,6 +30,7 @@ import { HomeScreen } from '@/ui/home-screen';
 import type { DesktopBridgeApi, DesktopLoadPayload } from '@/core/tauri-bridge';
 import { matchGlobalShortcut } from '@/command/shortcut-map';
 import { createCommandRuntime } from './host/command-runtime';
+import { mountPagePanel } from './host/page-panel/page-panel';
 import { installAndroidExternalLinkInterceptor } from './core/android-bridge';
 import { DocumentTabManager, type DocumentTabEntry } from './core/document-tabs';
 import { createRendererSession } from './host/renderer-session';
@@ -179,6 +180,7 @@ async function initialize(): Promise<void> {
 
     new MenuBar(document.getElementById('menu-bar')!, eventBus, dispatcher, registry);
     installNonEditorContextMenuGuards(document);
+    mountPagePanel({ wasm, eventBus, dispatcher, services: commandServices });
 
     // 툴바 내 data-cmd 버튼 클릭/터치 → 커맨드 디스패치 (안드로이드 터치 호환)
     document.querySelectorAll('.tb-btn[data-cmd]').forEach(btn => {

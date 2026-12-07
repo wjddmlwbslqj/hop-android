@@ -11,6 +11,7 @@ import {
 } from '@/upstream/commands';
 import { toolbarLabelsCommand } from '../host/toolbar-labels';
 import { languageCommands } from '../host/language';
+import { pagePanelCommands, pagePanelToggleCommand } from '../host/page-panel/page-commands';
 import { editCommands } from './commands/edit';
 import { fileCommands } from './commands/file';
 import { assertUniqueCommandIds, replaceUpstreamCommands } from './replace-upstream-commands';
@@ -20,11 +21,11 @@ const command = (id: string): CommandDef => ({ id, label: id, execute: vi.fn() }
 const productionCommandGroups = [
   fileCommands,
   editCommands,
-  [...viewCommands, toolbarLabelsCommand, ...languageCommands],
+  [...viewCommands, toolbarLabelsCommand, ...languageCommands, pagePanelToggleCommand],
   formatCommands,
   insertCommands,
   tableCommands,
-  pageCommands,
+  [...pageCommands, ...pagePanelCommands],
   toolCommands,
 ] as const;
 const productionCommandIds = new Set(productionCommandGroups.flat().map(({ id }) => id));

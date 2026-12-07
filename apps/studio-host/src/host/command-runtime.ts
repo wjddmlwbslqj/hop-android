@@ -17,6 +17,7 @@ import { insertCommands } from '../command/commands/insert';
 import { assertUniqueCommandIds } from '../command/replace-upstream-commands';
 import { toolbarLabelsCommand } from './toolbar-labels';
 import { languageCommands } from './language';
+import { pagePanelCommands, pagePanelToggleCommand } from './page-panel/page-commands';
 import { t } from '../hop-i18n';
 
 interface CommandRuntimeDependencies {
@@ -42,11 +43,11 @@ export interface CommandRuntime {
 const commandContributions: readonly CommandDef[][] = [
   fileCommands,
   editCommands,
-  [...viewCommands, toolbarLabelsCommand, ...languageCommands],
+  [...viewCommands, toolbarLabelsCommand, ...languageCommands, pagePanelToggleCommand],
   formatCommands,
   insertCommands,
   tableCommands,
-  pageCommands,
+  [...pageCommands, ...pagePanelCommands],
   toolCommands,
 ];
 

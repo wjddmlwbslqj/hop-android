@@ -1,0 +1,290 @@
+/* PowerPoint-style page panel (host/page-panel). The row wraps the upstream
+   #editor-area grid so the grid itself stays untouched. */
+
+#hop-editor-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+#hop-editor-row > #editor-area {
+  flex: 1;
+  min-width: 0;
+}
+
+#hop-page-panel {
+  --hop-thumb-width: 116px;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: calc(var(--hop-thumb-width) + 52px);
+  min-height: 0;
+  background: var(--ui-surface-muted, var(--ui-bg));
+  border-right: 1px solid var(--ui-border-strong);
+  box-sizing: border-box;
+  font-family: var(--font-family-ui);
+  font-size: var(--font-size-sm);
+  color: var(--ui-text);
+}
+
+#hop-page-panel[hidden],
+#hop-page-panel[data-mode="docked"]:not(.is-open) {
+  display: none !important;
+}
+
+.hop-page-panel-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--ui-border);
+  flex: 0 0 auto;
+}
+
+.hop-page-panel-title {
+  flex: 1;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+
+.hop-page-add,
+.hop-page-panel-close,
+.hop-page-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.hop-page-add {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.hop-page-add:hover,
+.hop-page-panel-close:hover,
+.hop-page-action:hover:not(:disabled) {
+  background: var(--ui-hover);
+  border-color: var(--ui-border-strong);
+}
+
+.hop-page-action:disabled {
+  color: var(--ui-text-disabled);
+  cursor: default;
+}
+
+.hop-page-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-6);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Vertical swipes scroll the list; a long-press starts a drag (page-drag.ts). */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.hop-page-list.is-reordering {
+  cursor: grabbing;
+}
+
+.hop-page-item {
+  display: grid;
+  grid-template-columns: 20px var(--hop-thumb-width);
+  grid-template-areas:
+    "number thumb"
+    ".      actions";
+  column-gap: var(--space-1);
+  row-gap: 2px;
+  padding: var(--space-1) 0;
+}
+
+.hop-page-number {
+  grid-area: number;
+  align-self: start;
+  padding-top: 2px;
+  text-align: right;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hop-page-thumb {
+  grid-area: thumb;
+  display: block;
+  width: var(--hop-thumb-width);
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  box-sizing: content-box;
+  margin-left: -2px;
+}
+
+.hop-page-canvas {
+  display: block;
+  width: var(--hop-thumb-width);
+  height: auto;
+  background: var(--doc-paper, #fff);
+  box-shadow: 0 0 0 1px var(--ui-border-strong), var(--shadow-light, none);
+}
+
+.hop-page-thumb:hover .hop-page-canvas {
+  box-shadow: 0 0 0 1px var(--accent-primary), var(--shadow-light, none);
+}
+
+.hop-page-thumb:focus-visible {
+  outline: none;
+  border-color: var(--focus-ring, var(--accent-primary));
+}
+
+.hop-page-item.is-active .hop-page-thumb {
+  border-color: var(--accent-primary);
+}
+
+.hop-page-item.is-active .hop-page-number {
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.hop-page-item.is-dragging {
+  opacity: 0.45;
+}
+
+.hop-page-actions {
+  grid-area: actions;
+  display: flex;
+  justify-content: space-between;
+  visibility: hidden;
+}
+
+.hop-page-item:hover .hop-page-actions,
+.hop-page-item:focus-within .hop-page-actions,
+.hop-page-item.is-active .hop-page-actions {
+  visibility: visible;
+}
+
+.hop-page-list.is-reordering .hop-page-actions {
+  visibility: hidden;
+}
+
+.hop-page-drop-indicator {
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent-primary);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.hop-page-drop-indicator[hidden] {
+  display: none;
+}
+
+/* Status bar toggle: a page outline with a sidebar strip. */
+.hop-page-panel-icon {
+  display: block;
+  width: 14px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-left-width: 5px;
+  border-radius: 2px;
+  box-sizing: border-box;
+  color: var(--ui-text-secondary);
+}
+
+#sb-page-panel.active {
+  background: var(--ui-active, var(--ui-hover));
+  border-color: var(--ui-border-strong);
+}
+
+/* Phones: an overlay drawer over the editor, closed by default. */
+@media (max-width: 767px) {
+  #hop-page-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    width: min(calc(var(--hop-thumb-width) + 72px), 78vw);
+    border-right: 1px solid var(--ui-border-strong);
+    box-shadow: var(--shadow-dropdown, 0 4px 16px rgba(0, 0, 0, 0.2));
+    transform: translateX(-102%);
+    visibility: hidden;
+    transition: transform 0.18s ease-out, visibility 0s linear 0.18s;
+  }
+
+  #hop-page-panel.is-open {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform 0.18s ease-out;
+  }
+
+  .hop-page-panel-header {
+    padding: 0 var(--space-1) 0 var(--space-3);
+  }
+
+  .hop-page-add,
+  .hop-page-panel-close {
+    min-width: var(--touch-target-min);
+    height: var(--touch-target-min);
+  }
+
+  .hop-page-item {
+    grid-template-columns: 24px var(--hop-thumb-width);
+    padding: var(--space-2) 0;
+  }
+
+  .hop-page-actions {
+    display: none;
+    grid-column: 1 / -1;
+    justify-content: space-around;
+  }
+
+  /* Touch has no hover: actions belong to the selected page only. */
+  .hop-page-item.is-active .hop-page-actions {
+    display: flex;
+  }
+
+  .hop-page-action {
+    min-width: var(--touch-target-min);
+    height: var(--touch-target-min);
+    font-size: var(--font-size-lg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #hop-page-panel,
+  #hop-page-panel.is-open {
+    transition: none;
+  }
+}
+
+@media print {
+  #hop-page-panel {
+    display: none !important;
+  }
+
+  #hop-editor-row {
+    display: block;
+    overflow: visible;
+  }
+}
