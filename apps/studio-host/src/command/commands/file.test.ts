@@ -315,7 +315,7 @@ describe('file command desktop overrides', () => {
     expect(exportPdfFromCommand).not.toHaveBeenCalled();
   });
 
-  it('sets .hwp,.hwpx,.docx accept and clicks #file-input for browser file:open', async () => {
+  it('sets .hwp,.hwpx,.docx,.md,.txt accept and clicks #file-input for browser file:open', async () => {
     const click = vi.fn();
     const input = { accept: '.hwp,.hwpx', click };
     (globalThis as { document?: unknown }).document = {
@@ -324,7 +324,7 @@ describe('file command desktop overrides', () => {
 
     await command('file:open').execute(services({ wasm: {} }) as never);
 
-    expect(input.accept).toBe('.hwp,.hwpx,.docx');
+    expect(input.accept).toBe('.hwp,.hwpx,.docx,.md,.txt');
     expect(click).toHaveBeenCalledOnce();
     expect(upstreamOpen).not.toHaveBeenCalled();
   });

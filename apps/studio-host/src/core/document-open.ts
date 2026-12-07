@@ -1,6 +1,12 @@
 import type { DocumentInfo, WasmBridge } from '@/upstream/core';
 import { showHwpPasswordDialog } from '@/upstream/ui';
-import { isDocxBytes, loadDocxIntoWasm, type DocxWasmTarget } from './docx';
+import {
+  hydrateDocxDocumentIntoWasm,
+  isDocxBytes,
+  loadDocxIntoWasm,
+  type DocxWasmTarget,
+} from './docx';
+import { isMarkdownOrTextFileName, parseMarkdownToDocxDoc } from './formats/markdown';
 import { t } from '../hop-i18n';
 
 type DocumentLoader = Pick<WasmBridge, 'loadDocument' | 'loadDocumentWithPassword' | 'getDocumentInfo'> &
@@ -9,7 +15,7 @@ type DocumentLoader = Pick<WasmBridge, 'loadDocument' | 'loadDocumentWithPasswor
   };
 
 // Upstream's open orchestration is private to its main.ts. Keep this adapter
-// limited to DOCX detection + password prompting; filesystem and session ownership stay native.
+// limited to DOCX/Markdown/TXT detection + password prompting; filesystem and session ownership stay native.
 export async function loadDocumentForOpen(
   wasm: DocumentLoader, bytes: Uint8Array, fileName: string,
 ): Promise<DocumentInfo | null> {
@@ -18,6 +24,15 @@ export async function loadDocumentForOpen(
       throw new Error(t('hop.status.engineInitFailed', { error: 'missing createNewDocument' }));
     }
     return loadDocxIntoWasm(wasm as unknown as DocxWasmTarget, bytes, fileName);
+  }
+
+  if (isMarkdownOrTextFileName(fileName)) {
+    if (typeof wasm.createNewDocument !== 'function') {
+      throw new Error(t('hop.status.engineInitFailed', { error: 'missing createNewDocument' }));
+    }
+    const text = new TextDecoder('utf-8').decode(bytes);
+    const parsed = parseMarkdownToDocxDoc(text, /\.txt$/i.test(fileName.trim()));
+    return hydrateDocxDocumentIntoWasm(wasm as unknown as DocxWasmTarget, parsed, fileName);
   }
 
   try {

@@ -1000,17 +1000,17 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   private suggestedHwpName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
     return `${name}.hwp`;
   }
 
   private suggestedDocxName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
     return `${name}.docx`;
   }
 
   private suggestedPdfName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
     return `${name}.pdf`;
   }
 

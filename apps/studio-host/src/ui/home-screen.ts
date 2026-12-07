@@ -4,6 +4,11 @@ import { detectDesktopPlatform } from '../core/platform';
 import { beginLoadingOverlay, yieldToNextPaint } from './loading-overlay';
 import { t } from '../hop-i18n';
 
+import {
+  DOCUMENT_TEMPLATES,
+  type DocumentTemplateId,
+} from '../host/wordcraft/document-templates';
+
 type HomeScreenBridge = Partial<Pick<
   DesktopBridgeApi,
   'listRecentDocuments' | 'openDocumentByPath' | 'renderDocumentPreview'
@@ -14,6 +19,7 @@ interface HomeScreenActions {
   openFile(): void;
   createNewDocument(): void;
   createNewDocxDocument?: () => void;
+  createFromTemplate?: (templateId: DocumentTemplateId, format: 'docx' | 'hwp') => void;
   onBeforeDocumentReplace?: () => void;
   onDocumentLoaded(payload: unknown): void;
   setMessage(message: string): void;
@@ -31,6 +37,7 @@ export class HomeScreen {
   private readonly bridge: HomeScreenBridge;
   private currentPage = 0;
   private recentDocuments: RecentDocument[] = [];
+  private templateFormat: 'docx' | 'hwp' = 'docx';
 
   constructor(
     private container: HTMLElement,
@@ -62,8 +69,87 @@ export class HomeScreen {
     const root = document.createElement('section');
     root.className = 'home-screen';
     root.hidden = true;
-    root.append(this.createHero(), this.createRecentSection(), this.createDropHint());
+    root.append(
+      this.createHero(),
+      this.createTemplatesSection(),
+      this.createRecentSection(),
+      this.createDropHint(),
+    );
     return root;
+  }
+
+  private createTemplatesSection(): HTMLElement {
+    const section = document.createElement('section');
+    section.className = 'home-templates';
+
+    const header = document.createElement('div');
+    header.className = 'home-section-header';
+    const heading = document.createElement('h2');
+    heading.className = 'home-section-title';
+    heading.textContent = t('hop.templates.sectionTitle');
+
+    const toggleGroup = document.createElement('div');
+    toggleGroup.className = 'home-template-format-group';
+    toggleGroup.setAttribute('role', 'group');
+
+    const docxBtn = document.createElement('button');
+    docxBtn.type = 'button';
+    docxBtn.className = 'home-template-fmt-btn is-active';
+    docxBtn.dataset.templateFormat = 'docx';
+    docxBtn.textContent = 'DOCX';
+
+    const hwpBtn = document.createElement('button');
+    hwpBtn.type = 'button';
+    hwpBtn.className = 'home-template-fmt-btn';
+    hwpBtn.dataset.templateFormat = 'hwp';
+    hwpBtn.textContent = 'HWP';
+
+    const syncFormatButtons = () => {
+      docxBtn.classList.toggle('is-active', this.templateFormat === 'docx');
+      hwpBtn.classList.toggle('is-active', this.templateFormat === 'hwp');
+    };
+    docxBtn.addEventListener('click', () => {
+      this.templateFormat = 'docx';
+      syncFormatButtons();
+    });
+    hwpBtn.addEventListener('click', () => {
+      this.templateFormat = 'hwp';
+      syncFormatButtons();
+    });
+    toggleGroup.append(docxBtn, hwpBtn);
+    header.append(heading, toggleGroup);
+
+    const grid = document.createElement('div');
+    grid.className = 'home-template-grid';
+    for (const tpl of DOCUMENT_TEMPLATES) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'home-template-card';
+      card.dataset.templateId = tpl.id;
+      const iconEl = document.createElement('span');
+      iconEl.className = 'home-template-icon';
+      iconEl.textContent = tpl.icon;
+      const titleEl = document.createElement('span');
+      titleEl.className = 'home-action-title';
+      titleEl.textContent = t(tpl.titleKey);
+      const descEl = document.createElement('span');
+      descEl.className = 'home-action-description';
+      descEl.textContent = t(tpl.descKey);
+      card.append(iconEl, titleEl, descEl);
+      card.addEventListener('click', () => {
+        if (this.actions.createFromTemplate) {
+          this.actions.createFromTemplate(tpl.id, this.templateFormat);
+        } else if (this.templateFormat === 'docx' && this.actions.createNewDocxDocument) {
+          this.actions.createNewDocxDocument();
+        } else {
+          this.actions.createNewDocument();
+        }
+      });
+      grid.appendChild(card);
+    }
+
+    section.append(header, grid);
+    return section;
   }
 
   private createHero(): HTMLElement {

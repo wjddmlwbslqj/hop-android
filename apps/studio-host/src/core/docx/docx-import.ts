@@ -257,12 +257,11 @@ function populateTable(
   return tablePara + 1;
 }
 
-export async function loadDocxIntoWasm(
+export function hydrateDocxDocumentIntoWasm(
   wasm: DocxWasmTarget,
-  bytes: Uint8Array,
+  parsed: DocxDocument,
   fileName: string,
-): Promise<DocumentInfo> {
-  const parsed: DocxDocument = await parseDocxBytes(bytes);
+): DocumentInfo {
   wasm.createNewDocument();
   const doc = nativeDocOf(wasm);
   doc.setFileName?.(fileName);
@@ -307,6 +306,15 @@ export async function loadDocxIntoWasm(
   }
 
   return wasm.getDocumentInfo();
+}
+
+export async function loadDocxIntoWasm(
+  wasm: DocxWasmTarget,
+  bytes: Uint8Array,
+  fileName: string,
+): Promise<DocumentInfo> {
+  const parsed = await parseDocxBytes(bytes);
+  return hydrateDocxDocumentIntoWasm(wasm, parsed, fileName);
 }
 
 export function createBlankDocxDocument(

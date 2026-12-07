@@ -2,10 +2,12 @@ import { fileCommands as upstreamFileCommands } from '@/upstream/commands';
 import type { CommandDef, CommandServices } from '@/upstream/commands';
 import { detectDocumentFormatFromName } from '../../core/document-files';
 import { exportWasmToDocx, type DocxExportWasm } from '../../core/docx';
+import { exportWasmToMarkdown } from '../../core/formats/markdown';
 import type { DesktopBridgeApi } from '@/core/tauri-bridge';
 import { detectDesktopPlatform } from '@/core/platform';
 import { openPrintDialog } from '@/ui/print-dialog';
 import { openRecentDocumentsDialog } from '@/ui/recent-documents-dialog';
+import { openOrShareFileOnAndroid } from '../../core/android-bridge';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
 import { t } from '../../hop-i18n';
 
@@ -72,9 +74,9 @@ function isDocxActive(wasm: unknown): boolean {
     || detectDocumentFormatFromName(candidate.fileName ?? '') === 'docx';
 }
 
-function suggestedFileNameForFormat(wasm: unknown, targetExt: 'hwp' | 'docx'): string {
+function suggestedFileNameForFormat(wasm: unknown, targetExt: 'hwp' | 'docx' | 'md'): string {
   const raw = (wasm as { fileName?: string } | null | undefined)?.fileName?.trim() || 'document';
-  const base = raw.replace(/\.(hwp|hwpx|docx)$/i, '') || 'document';
+  const base = raw.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
   return `${base}.${targetExt}`;
 }
 
@@ -144,7 +146,7 @@ const desktopCommands = new Map<string, CommandDef>([
         ? document.getElementById('file-input') as HTMLInputElement | null
         : null;
       if (fileInput && typeof fileInput.click === 'function') {
-        fileInput.accept = '.hwp,.hwpx,.docx';
+        fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt';
         fileInput.click();
         return;
       }
@@ -377,6 +379,24 @@ const hopOnlyCommands: CommandDef[] = [
         emitStatus(services, t('hop.status.exportingPdf'));
         const jobId = await desktop.exportPdfFromCommand();
         if (jobId) emitStatus(services, t('hop.status.exportedPdf'));
+      });
+    },
+  },
+  {
+    id: 'file:export-markdown',
+    label: t('hop.menu.exportMarkdown'),
+    canExecute: (ctx) => ctx.hasDocument,
+    async execute(services) {
+      await runDesktopAction(services, t('hop.menu.exportMarkdown'), async () => {
+        const md = exportWasmToMarkdown(services.wasm as unknown as DocxExportWasm);
+        const bytes = new TextEncoder().encode(md);
+        const fileName = suggestedFileNameForFormat(services.wasm, 'md');
+        if (detectDesktopPlatform() === 'android' && openOrShareFileOnAndroid(bytes, fileName, 'text/markdown', 'share')) {
+          emitStatus(services, t('hop.status.saved'));
+          return;
+        }
+        triggerBlobDownload(bytes, fileName, 'text/markdown;charset=utf-8');
+        emitStatus(services, t('hop.status.saved'));
       });
     },
   },
