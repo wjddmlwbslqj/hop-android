@@ -11,6 +11,8 @@ const defaultAndroidMainDir = join(
 
 const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const XLSX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const HWP_MIME_TYPES = [
   'application/x-hwp',
@@ -18,6 +20,9 @@ const HWP_MIME_TYPES = [
   'application/vnd.hancom.hwp',
   'application/vnd.hancom.hwpx',
   DOCX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+  'text/csv',
+  'text/tab-separated-values',
   'application/octet-stream',
 ];
 
@@ -43,6 +48,19 @@ const DOCX_VIEW_INTENT_FILTER = [
   '            </intent-filter>',
 ].join('\n');
 
+const SPREADSHEET_VIEW_INTENT_FILTER = [
+  '            <intent-filter>',
+  '                <action android:name="android.intent.action.VIEW" />',
+  '                <category android:name="android.intent.category.DEFAULT" />',
+  '                <category android:name="android.intent.category.BROWSABLE" />',
+  '                <data android:scheme="content" />',
+  '                <data android:scheme="file" />',
+  `                <data android:mimeType="${XLSX_MIME_TYPE}" />`,
+  '                <data android:mimeType="text/csv" />',
+  '                <data android:mimeType="text/tab-separated-values" />',
+  '            </intent-filter>',
+].join('\n');
+
 const SEND_INTENT_FILTER = [
   '            <intent-filter>',
   '                <action android:name="android.intent.action.SEND" />',
@@ -61,8 +79,13 @@ function patchAndroidManifest(manifestPath) {
   const additions = [];
   if (!xml.includes('android.intent.action.VIEW') || !xml.includes('application/x-hwp')) {
     additions.push(VIEW_INTENT_FILTER);
-  } else if (!xml.includes(DOCX_MIME_TYPE)) {
-    additions.push(DOCX_VIEW_INTENT_FILTER);
+  } else {
+    if (!xml.includes(DOCX_MIME_TYPE)) {
+      additions.push(DOCX_VIEW_INTENT_FILTER);
+    }
+    if (!xml.includes(XLSX_MIME_TYPE)) {
+      additions.push(SPREADSHEET_VIEW_INTENT_FILTER);
+    }
   }
   if (!xml.includes('android.intent.action.SEND')) {
     additions.push(SEND_INTENT_FILTER);

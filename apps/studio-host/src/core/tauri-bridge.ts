@@ -19,6 +19,7 @@ import {
   type DocxWasmTarget,
 } from './docx';
 import { loadDocumentForOpen } from './document-open';
+import { isSpreadsheetFileName, isXlsxZipBytes } from '../gridcraft/io/spreadsheet-files';
 import { detectDesktopPlatform } from './platform';
 import { beginLoadingOverlay, yieldToNextPaint } from '../ui/loading-overlay';
 import { t } from '../hop-i18n';
@@ -159,7 +160,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
           ? { multiple: false }
           : {
               multiple: false,
-              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx'] }],
+              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx', 'xlsx', 'csv', 'tsv'] }],
             },
       );
       if (!selected || Array.isArray(selected)) return null;
@@ -191,6 +192,12 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       const normalizedPath = this.normalizeDocumentPath(path);
       if (this.isContentUri(normalizedPath)) {
         return await this.openContentUri(normalizedPath, options);
+      }
+      if (isSpreadsheetFileName(normalizedPath)) {
+        const { bytes } = await this.readFileForOpen(normalizedPath);
+        const fileName = options?.fileName?.trim() || this.extractFileNameFromUri(normalizedPath);
+        window.dispatchEvent(new CustomEvent('hop-open-spreadsheet-bytes', { detail: { bytes, fileName } }));
+        return null;
       }
 
       await this.invoke<void>('prepare_document_open', { path: normalizedPath });
@@ -882,6 +889,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       uri,
       fileName,
     );
+    if (isSpreadsheetFileName(fileName) || (await isXlsxZipBytes(bytes))) {
+      window.dispatchEvent(new CustomEvent('hop-open-spreadsheet-bytes', { detail: { bytes, fileName } }));
+      return null;
+    }
     const previousDocId = this.docId;
     if (previousDocId && this.isAndroidContentDoc(previousDocId)) {
       this.docId = null;

@@ -17,6 +17,7 @@
         <div class="menu-dropdown">
           <div class="md-item disabled" data-cmd="file:new-doc"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="command.file.newDoc.label">새로 만들기</span></div>
           <div class="md-item" data-cmd="file:new-docx"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newDocx">새 Word(DOCX) 문서</span></div>
+          <div class="md-item" data-cmd="file:new-spreadsheet"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newSpreadsheet">새 스프레드시트 (GridCraft)</span></div>
           <div class="md-item" data-cmd="file:new-window"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.newWindow">새 창</span><span class="md-shortcut">Ctrl+Shift+N</span></div>
           <div class="md-item" data-cmd="file:open"><span class="md-icon"></span><span class="md-label" data-i18n="command.file.open.label">열기</span><span class="md-shortcut">Ctrl+O</span></div>
           <div class="md-item" data-cmd="file:open-recent"><span class="md-icon"></span><span class="md-label" data-i18n="menu.file.label.x625d99">최근 문서</span><span class="md-shortcut">Ctrl+Alt+O</span></div>
@@ -26,6 +27,7 @@
           <div class="md-item disabled" data-cmd="file:save-as-hwp"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.saveAsHwp">HWP로 저장...</span></div>
           <div class="md-sep"></div>
           <div class="md-item disabled" data-cmd="file:export-pdf"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.exportPdf">PDF 내보내기</span></div>
+          <div class="md-item disabled" data-cmd="file:export-images"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.exportImages">쪽 이미지(PNG) 내보내기</span></div>
           <div class="md-item disabled" data-cmd="file:export-markdown"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.exportMarkdown">Markdown(.md) 내보내기</span></div>
           <div class="md-item disabled" data-cmd="file:page-setup"><span class="md-icon icon-page-setup"></span><span class="md-label" data-i18n="command.file.pageSetup.label">편집 용지</span><span class="md-shortcut">F7</span></div>
           <div class="md-item disabled" data-cmd="file:print"><span class="md-icon icon-print"></span><span class="md-label" data-i18n="command.file.print.label">인쇄</span><span class="md-shortcut">Ctrl+P</span></div>
@@ -100,8 +102,14 @@
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:toolbar-labels"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.toolbarLabels">도구 상자 라벨 표시</span></div>
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:page-panel"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.pagePanel">쪽 목록 창</span></div>
           <div class="md-item" data-cmd="view:headings-panel"><span class="md-icon"></span><span class="md-label" data-i18n="hop.headings.title">제목 개요</span></div>
+          <div class="md-item" data-cmd="view:selection-pane"><span class="md-icon"></span><span class="md-label" data-i18n="hop.deck.selectionPane">선택 및 정렬 창</span></div>
+          <div class="md-item" data-cmd="view:slide-sorter"><span class="md-icon"></span><span class="md-label" data-i18n="hop.deck.slideSorter">슬라이드 정렬 보기</span></div>
+          <div class="md-item" data-cmd="view:slideshow"><span class="md-icon"></span><span class="md-label" data-i18n="hop.deck.slideshow">슬라이드 쇼 / 프레젠테이션</span><span class="md-shortcut">Shift+F5</span></div>
+          <div class="md-item" data-cmd="design:themes"><span class="md-icon"></span><span class="md-label" data-i18n="hop.deck.themesTitle">디자인 테마 갤러리</span></div>
+          <div class="md-item" role="menuitemcheckbox" data-cmd="view:grid-guides"><span class="md-icon"></span><span class="md-label" data-i18n="hop.deck.gridGuides">눈금선 및 안내선</span></div>
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:dark-pages"><span class="md-icon"></span><span class="md-label" data-i18n="hop.view.darkPages">어두운 페이지 배경</span></div>
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:focus-mode"><span class="md-icon"></span><span class="md-label" data-i18n="hop.view.focusMode">집중 읽기 모드</span></div>
+          <div class="md-item" data-cmd="view:gridcraft"><span class="md-icon"></span><span class="md-label" data-i18n="hop.appSwitcher.gridcraft">GridCraft 표</span><span class="md-shortcut">Alt+Shift+G</span></div>
           <div class="md-sep"></div>
           <div class="md-item" data-cmd="tools:word-count"><span class="md-icon"></span><span class="md-label" data-i18n="hop.wordCount.title">문서 통계</span></div>
           <div class="md-item" data-cmd="tools:read-aloud"><span class="md-icon"></span><span class="md-label" data-i18n="hop.readAloud.title">소리 내어 읽기</span></div>
@@ -415,6 +423,10 @@
           <div class="md-item" data-cmd="tool:options"><span class="md-icon"></span><span class="md-label" data-i18n="command.tool.options.label">환경 설정</span></div>
         </div>
       </div>
+      <div id="hop-app-switcher" class="hop-app-switcher" role="group">
+        <button type="button" class="hop-app-switch-btn is-active" data-app-target="document">📄 <span data-i18n="hop.appSwitcher.document">문서</span></button>
+        <button type="button" class="hop-app-switch-btn" data-app-target="gridcraft">📊 <span data-i18n="hop.appSwitcher.gridcraft">GridCraft 표</span></button>
+      </div>
     </div>
 
     <!-- 아이콘 툴바 -->
@@ -497,7 +509,7 @@
         <button class="tb-btn" data-cmd="page:insert-field-filename" title="파일 이름 삽입" data-i18n-title="command.page.insertFieldFilename.tooltip"><span class="tb-icon-text">F</span><span class="tb-label" data-i18n="command.page.insertFieldFilename.toolbarLabel">파일명</span></button>
       </div>
       <!-- 파일 열기 (숨김) -->
-      <input type="file" id="file-input" accept=".hwp,.hwpx,.docx,.md,.txt" style="display:none" />
+      <input type="file" id="file-input" accept=".hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv" style="display:none" />
     </div>
 
     <!-- 서식 도구 모음 (style bar) -->

@@ -137,6 +137,11 @@ export const WORD_REVIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
 export const WORD_VIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'view:page-panel', labelKey: 'hop.wordRibbon.pagePanel', iconText: '◫' },
   { cmd: 'view:headings-panel', labelKey: 'hop.headings.title', iconText: '📑' },
+  { cmd: 'view:selection-pane', labelKey: 'hop.deck.selectionPane', iconText: '◧' },
+  { cmd: 'view:slide-sorter', labelKey: 'hop.deck.slideSorter', iconText: '▦' },
+  { cmd: 'view:slideshow', labelKey: 'hop.deck.slideshow', iconText: '▶' },
+  { cmd: 'design:themes', labelKey: 'hop.deck.themesTitle', iconText: '🎨' },
+  { cmd: 'view:grid-guides', labelKey: 'hop.deck.gridGuides', iconText: '#' },
   { cmd: 'view:dark-pages', labelKey: 'hop.view.darkPages', iconText: '🌙' },
   { cmd: 'view:focus-mode', labelKey: 'hop.view.focusMode', iconText: '⛶' },
   { cmd: 'view:zoom-fit-width', labelKey: 'command.view.zoomFitWidth.label', iconText: '↔' },
@@ -144,5 +149,7 @@ export const WORD_VIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'view:zoom-in', labelKey: 'command.view.zoomIn.label', iconText: '+' },
   { cmd: 'view:zoom-out', labelKey: 'command.view.zoomOut.label', iconText: '−' },
   { cmd: 'file:export-pdf', labelKey: 'hop.menu.exportPdf', iconText: 'PDF' },
+  { cmd: 'file:export-images', labelKey: 'hop.menu.exportImages', iconText: 'PNG' },
   { cmd: 'file:print', labelKey: 'command.file.print.label', iconText: '⎙' },
+  { cmd: 'view:gridcraft', labelKey: 'hop.appSwitcher.gridcraft', iconText: '📊' },
 ];

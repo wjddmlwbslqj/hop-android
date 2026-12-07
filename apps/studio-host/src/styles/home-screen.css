@@ -386,8 +386,44 @@
   margin-bottom: 2px;
 }
 
+.home-gridcraft-section {
+  width: min(760px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.home-gridcraft-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.home-gridcraft-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-border-medium);
+  background: var(--color-bg-panel);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.home-gridcraft-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--color-accent-primary);
+  background: var(--color-accent-bg-light);
+}
+
 @media (max-width: 900px) {
   .home-template-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .home-gridcraft-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

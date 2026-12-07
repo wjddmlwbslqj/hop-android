@@ -402,7 +402,7 @@ describe('TauriBridge', () => {
 
     expect(openMock).toHaveBeenCalledWith({
       multiple: false,
-      filters: [{ name: '지원 문서 (HWP/HWPX/DOCX)', extensions: ['hwp', 'hwpx', 'docx'] }],
+      filters: [{ name: '지원 문서 (HWP/HWPX/DOCX)', extensions: ['hwp', 'hwpx', 'docx', 'xlsx', 'csv', 'tsv'] }],
     });
     expect(loaded?.message).toBe('dialog.hwpx — 3페이지');
   });

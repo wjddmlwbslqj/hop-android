@@ -24,6 +24,12 @@ import { headingsPanelCommand } from './wordcraft/headings-panel';
 import { readAloudCommand } from './wordcraft/read-aloud';
 import { readingModeCommands } from './wordcraft/reading-modes';
 import { formatPowerupCommands } from './wordcraft/format-powerups';
+import { designThemesCommand } from './deckcraft/deckcraft-themes';
+import { gridGuidesCommand } from './deckcraft/grid-guides';
+import { selectionPaneCommand } from './deckcraft/selection-pane';
+import { slideSorterCommand } from './deckcraft/slide-sorter';
+import { slideshowCommand } from './deckcraft/slideshow';
+import { viewGridcraftCommand } from '../gridcraft/gridcraft-commands';
 import { t } from '../hop-i18n';
 
 interface CommandRuntimeDependencies {
@@ -56,6 +62,12 @@ const commandContributions: readonly CommandDef[][] = [
     pagePanelToggleCommand,
     headingsPanelCommand,
     ...readingModeCommands,
+    designThemesCommand,
+    slideshowCommand,
+    slideSorterCommand,
+    selectionPaneCommand,
+    gridGuidesCommand,
+    viewGridcraftCommand,
   ],
   [...formatCommands, ...formatPowerupCommands],
   insertCommands,

@@ -57,6 +57,10 @@ const hopShortcuts: [ShortcutDef, string][] = [
   [{ key: '.', code: 'Period', ctrl: true, shift: true }, 'format:grow-font'],
   [{ key: '<', ctrl: true, shift: true }, 'format:shrink-font'],
   [{ key: ',', code: 'Comma', ctrl: true, shift: true }, 'format:shrink-font'],
+  // DeckCraft & GridCraft
+  [{ key: 'F5', shift: true }, 'view:slideshow'],
+  [{ key: 'g', code: 'KeyG', alt: true, shift: true }, 'view:gridcraft'],
+  [{ key: 'ㅎ', code: 'KeyG', alt: true, shift: true }, 'view:gridcraft'],
 ];
 
 const hopShortcutKeys = new Set(hopShortcuts.map(([shortcut]) => shortcutKey(shortcut)));
@@ -105,6 +109,8 @@ const NO_DOCUMENT_SHORTCUT_COMMANDS = new Set([
   'file:save-as',
   'file:print',
   'tools:tell-me',
+  'view:gridcraft',
+  'file:new-spreadsheet',
 ]);
 
 export function matchGlobalShortcut(

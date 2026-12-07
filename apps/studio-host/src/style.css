@@ -31,6 +31,8 @@
 @import './styles/page-panel.css';
 @import './styles/format-mode.css';
 @import './styles/wordcraft-features.css';
+@import './styles/deckcraft-features.css';
+@import './styles/gridcraft.css';
 
 /* ==========================================================================
    Android WebView Input, IME & Touch Optimization

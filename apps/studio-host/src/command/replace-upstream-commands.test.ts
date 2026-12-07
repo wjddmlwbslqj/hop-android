@@ -18,6 +18,12 @@ import { readAloudCommand } from '../host/wordcraft/read-aloud';
 import { readingModeCommands } from '../host/wordcraft/reading-modes';
 import { tellMeCommand } from '../host/wordcraft/tell-me';
 import { wordCountCommand } from '../host/wordcraft/word-count';
+import { designThemesCommand } from '../host/deckcraft/deckcraft-themes';
+import { gridGuidesCommand } from '../host/deckcraft/grid-guides';
+import { selectionPaneCommand } from '../host/deckcraft/selection-pane';
+import { slideSorterCommand } from '../host/deckcraft/slide-sorter';
+import { slideshowCommand } from '../host/deckcraft/slideshow';
+import { viewGridcraftCommand } from '../gridcraft/gridcraft-commands';
 import { editCommands } from './commands/edit';
 import { fileCommands } from './commands/file';
 import { assertUniqueCommandIds, replaceUpstreamCommands } from './replace-upstream-commands';
@@ -34,6 +40,12 @@ const productionCommandGroups = [
     pagePanelToggleCommand,
     headingsPanelCommand,
     ...readingModeCommands,
+    designThemesCommand,
+    slideshowCommand,
+    slideSorterCommand,
+    selectionPaneCommand,
+    gridGuidesCommand,
+    viewGridcraftCommand,
   ],
   [...formatCommands, ...formatPowerupCommands],
   insertCommands,

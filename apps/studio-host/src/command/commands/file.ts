@@ -8,6 +8,8 @@ import { detectDesktopPlatform } from '@/core/platform';
 import { openPrintDialog } from '@/ui/print-dialog';
 import { openRecentDocumentsDialog } from '@/ui/recent-documents-dialog';
 import { openOrShareFileOnAndroid } from '../../core/android-bridge';
+import { newSpreadsheetCommand } from '../../gridcraft/gridcraft-commands';
+import { exportImagesCommand } from '../../host/deckcraft/export-images';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
 import { t } from '../../hop-i18n';
 
@@ -146,7 +148,7 @@ const desktopCommands = new Map<string, CommandDef>([
         ? document.getElementById('file-input') as HTMLInputElement | null
         : null;
       if (fileInput && typeof fileInput.click === 'function') {
-        fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt';
+        fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv';
         fileInput.click();
         return;
       }
@@ -400,6 +402,8 @@ const hopOnlyCommands: CommandDef[] = [
       });
     },
   },
+  newSpreadsheetCommand,
+  exportImagesCommand,
 ];
 
 export const fileCommands: CommandDef[] = [

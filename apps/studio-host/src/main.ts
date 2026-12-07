@@ -20,7 +20,7 @@ import {
   TableResizeRenderer,
 } from '@/upstream/editor';
 import { Toolbar } from '@/ui/toolbar';
-import { CommandPalette, ContextMenu, MenuBar, MODAL_DIALOG_CLOSED_EVENT, initStyleToolbarOverflow } from '@/upstream/ui';
+import { CommandPalette, ContextMenu, MenuBar, MODAL_DIALOG_CLOSED_EVENT, showToast, initStyleToolbarOverflow } from '@/upstream/ui';
 import { hasPendingWebFonts, loadWebFonts } from '@/core/font-loader';
 import { loadStoredLocalFonts } from '@/core/local-fonts';
 import {
@@ -28,7 +28,8 @@ import {
   isSupportedDocumentPath,
   type DocumentFormat,
 } from './core/document-files';
-import { createBlankDocxDocument, isDocxBytes } from './core/docx';
+import { createBlankDocxDocument, hydrateDocxDocumentIntoWasm, isDocxBytes, type DocxDocument } from './core/docx';
+import { DEFAULT_DOCX_PAGE_SETUP } from './core/docx/docx-model';
 import { isMarkdownOrTextFileName } from './core/formats/markdown';
 import { loadDocumentForOpen } from './core/document-open';
 import { initToolbarLabels } from './host/toolbar-labels';
@@ -58,6 +59,14 @@ import { mountHeadingsPanel } from './host/wordcraft/headings-panel';
 import { mountReadAloud } from './host/wordcraft/read-aloud';
 import { mountReadingModes } from './host/wordcraft/reading-modes';
 import { mountMobilePill } from './host/wordcraft/mobile-pill';
+import { mountDeckcraftThemes } from './host/deckcraft/deckcraft-themes';
+import { mountSlideshow } from './host/deckcraft/slideshow';
+import { mountSlideSorter } from './host/deckcraft/slide-sorter';
+import { mountSelectionPane } from './host/deckcraft/selection-pane';
+import { mountGridGuides } from './host/deckcraft/grid-guides';
+import { mountGridcraftHost, type GridcraftHostController, type TableTransferPayload } from './gridcraft/ui/gridcraft-host';
+import { OPEN_GRIDCRAFT_EVENT } from './gridcraft/gridcraft-commands';
+import { isSpreadsheetFileName } from './gridcraft/io/spreadsheet-files';
 
 const wasm = createBridge();
 const eventBus = new EventBus();
@@ -91,6 +100,7 @@ let homeScreen: HomeScreen | null = null;
 let tabManager: DocumentTabManager | null = null;
 let androidIme: AndroidImeController | null = null;
 let formatMode: DocumentFormatModeController | null = null;
+let gridcraftHost: GridcraftHostController | null = null;
 let activeDocumentGeneration = 0;
 
 // 상태 바 요소
@@ -143,6 +153,12 @@ async function initialize(): Promise<void> {
       },
       createFromTemplate: (templateId, format) => {
         void createDocumentFromTemplateFlow(templateId, format);
+      },
+      openGridcraft: (sampleId) => {
+        if (!gridcraftHost) return;
+        if (sampleId && sampleId !== 'blank') gridcraftHost.openSample(sampleId);
+        else gridcraftHost.openBlank();
+        syncAppSwitcherUi('gridcraft');
       },
       onBeforeDocumentReplace: () => {
         tabManager?.snapshotActiveTab();
@@ -237,6 +253,51 @@ async function initialize(): Promise<void> {
       dispatcher,
       getAndroidIme: () => androidIme,
     });
+
+    mountDeckcraftThemes({
+      eventBus,
+      wasm: wasm as unknown as Parameters<typeof mountDeckcraftThemes>[0]['wasm'],
+    });
+    mountSlideshow({
+      wasm: wasm as unknown as Parameters<typeof mountSlideshow>[0]['wasm'],
+      eventBus,
+    });
+    mountSlideSorter({
+      wasm: wasm as unknown as Parameters<typeof mountSlideSorter>[0]['wasm'],
+      eventBus,
+      dispatcher,
+      getCanvasView: () => canvasView as never,
+    });
+    mountSelectionPane({
+      wasm: wasm as unknown as Parameters<typeof mountSelectionPane>[0]['wasm'],
+      eventBus,
+      getInputHandler: () => inputHandler as never,
+      getCanvasView: () => canvasView,
+    });
+    mountGridGuides({ eventBus });
+
+    gridcraftHost = mountGridcraftHost({
+      onInsertTableIntoDocument: async (payload) => {
+        await insertGridcraftTableIntoDocument(payload);
+      },
+      onExitToDocuments: () => {
+        gridcraftHost?.hide();
+        syncAppSwitcherUi('document');
+      },
+      onOpenFilePicker: () => {
+        const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
+        if (fileInput) {
+          fileInput.dataset.skipUnsavedGuard = 'true';
+          fileInput.click();
+        } else {
+          dispatcher.dispatch('file:open');
+        }
+      },
+      onStatusMessage: (message) => {
+        sbMessage().textContent = message;
+      },
+    });
+    setupAppSwitcher();
 
     // 툴바 내 data-cmd 버튼 클릭/터치 → 커맨드 디스패치 (안드로이드 터치 호환)
     document.querySelectorAll('.tb-btn[data-cmd]').forEach(btn => {
@@ -584,7 +645,7 @@ function setupAndroidHandlers(container: HTMLElement): void {
       const target = ev.target as HTMLElement | null;
       if (
         target?.closest(
-          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #hop-mobile-pill, #hop-read-aloud-bar, #hop-headings-panel, #hop-tell-me-backdrop, #hop-word-count-backdrop, #status-bar, #hop-doc-tabs, button, input, select',
+          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #hop-mobile-pill, #hop-read-aloud-bar, #hop-headings-panel, #hop-tell-me-backdrop, #hop-word-count-backdrop, #status-bar, #hop-doc-tabs, #hop-gridcraft-workspace, #hop-slideshow-overlay, #hop-slide-sorter, #hop-selection-pane, #hop-theme-backdrop, button, input, select',
         )
       ) {
         return;
@@ -620,6 +681,9 @@ const WORDCRAFT_EDITOR_TEXTAREA_SHORTCUTS = new Set([
 function setupGlobalShortcuts(): void {
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;
+    if (document.getElementById('hop-slideshow-overlay') || document.getElementById('hop-slide-sorter')) {
+      return;
+    }
 
     const target = e.target;
     const isEditorTextarea =
@@ -638,6 +702,9 @@ function setupGlobalShortcuts(): void {
 
     const commandId = matchGlobalShortcut(e, Boolean(inputHandler?.isActive()));
     if (!commandId) return;
+    if (document.getElementById('studio-root')?.dataset.appMode === 'gridcraft' && commandId !== 'view:gridcraft') {
+      return;
+    }
     if (isEditorTextarea && !WORDCRAFT_EDITOR_TEXTAREA_SHORTCUTS.has(commandId)) return;
 
     const commandDispatcher = dispatcher as { isEnabled?: (id: string) => boolean };
@@ -662,7 +729,7 @@ function setupFileInput(): void {
     delete input.dataset.skipUnsavedGuard;
     const file = input.files?.[0];
     if (!file) return;
-    if (!isSupportedDocumentPath(file.name) && !isMarkdownOrTextFileName(file.name)) {
+    if (!isSupportedDocumentPath(file.name) && !isMarkdownOrTextFileName(file.name) && !isSpreadsheetFileName(file.name)) {
       alert(t('hop.status.onlyHwpSupported'));
       fileInput.value = '';
       return;
@@ -691,7 +758,7 @@ function setupFileInput(): void {
     if (isTauriRuntime()) return;
     const file = e.dataTransfer?.files[0];
     if (!file) return;
-    if (!isSupportedDocumentPath(file.name) && !isMarkdownOrTextFileName(file.name)) {
+    if (!isSupportedDocumentPath(file.name) && !isMarkdownOrTextFileName(file.name) && !isSpreadsheetFileName(file.name)) {
       alert(t('hop.status.onlyHwpSupported'));
       return;
     }
@@ -878,6 +945,8 @@ async function initializeDocument(
   sourceBytes?: Uint8Array | null,
   explicitFormat?: DocumentFormat,
 ): Promise<void> {
+  gridcraftHost?.hide();
+  syncAppSwitcherUi('document');
   const generation = ++activeDocumentGeneration;
   const msg = sbMessage();
   const releaseOverlay = beginLoadingOverlay(t('hop.status.loadingFile'));
@@ -955,6 +1024,12 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
   const previousMessage = msg.textContent;
   let releaseOverlay: (() => void) | null = null;
   try {
+    if (isSpreadsheetFileName(file.name)) {
+      const data = new Uint8Array(await file.arrayBuffer());
+      await gridcraftHost?.openFileBytes(data, file.name);
+      syncAppSwitcherUi('gridcraft');
+      return;
+    }
     if (!await canReplaceCurrentDocument(options.skipUnsavedGuard)) return;
 
     tabManager?.snapshotActiveTab();
@@ -1113,6 +1188,136 @@ eventBus.on('desktop-status', (message) => {
 // 수식 더블클릭 → 수식 편집 대화상자
 eventBus.on('equation-edit-request', () => {
   dispatcher.dispatch('insert:equation-edit');
+});
+
+function syncAppSwitcherUi(mode: 'document' | 'gridcraft'): void {
+  const studioRoot = document.getElementById('studio-root');
+  if (studioRoot) {
+    studioRoot.dataset.appMode = mode;
+  }
+  document.querySelectorAll<HTMLButtonElement>('#hop-app-switcher .hop-app-switch-btn').forEach((btn) => {
+    const active = btn.dataset.appTarget === mode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+function setupAppSwitcher(): void {
+  const switcher = document.getElementById('hop-app-switcher');
+  if (!switcher) return;
+  switcher.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('.hop-app-switch-btn');
+    const target = btn?.dataset.appTarget;
+    if (target === 'gridcraft') {
+      gridcraftHost?.show();
+      syncAppSwitcherUi('gridcraft');
+    } else if (target === 'document') {
+      gridcraftHost?.hide();
+      syncAppSwitcherUi('document');
+    }
+  });
+  syncAppSwitcherUi(gridcraftHost?.isVisible() ? 'gridcraft' : 'document');
+}
+
+async function insertGridcraftTableIntoDocument(payload: TableTransferPayload): Promise<void> {
+  if (documentReplacementPending) return;
+  documentReplacementPending = true;
+  const msg = sbMessage();
+  try {
+    tabManager?.snapshotActiveTab();
+    msg.textContent = t('hop.status.creatingDocument');
+    const desktopPayload = await createDesktopDocxDocument(wasm);
+    if (isTauriRuntime() && !desktopPayload) return;
+    if (!desktopPayload && !await canReplaceCurrentDocument()) return;
+
+    const rawTitle = (payload.title || 'GridCraft').trim() || 'GridCraft';
+    const sanitizedStem = rawTitle.replace(/[\\/:*?"<>|]+/g, '_');
+    const fileName = sanitizedStem.toLowerCase().endsWith('.docx') ? sanitizedStem : `${sanitizedStem}.docx`;
+    const headers = payload.headers.length > 0 ? payload.headers : [''];
+    const dataRows = payload.rows.length > 0 ? payload.rows : [headers.map(() => '')];
+    const tableRows = [headers, ...dataRows];
+
+    const docModel: DocxDocument = {
+      pageSetup: { ...DEFAULT_DOCX_PAGE_SETUP },
+      blocks: [
+        {
+          kind: 'paragraph',
+          style: { alignment: 'left', lineSpacingPercent: 120, spacingAfterHu: 450 },
+          runs: [
+            {
+              text: rawTitle,
+              style: { fontFamily: '맑은 고딕', fontSizeHu: 1500, bold: true, textColor: '#1B365D' },
+            },
+          ],
+        },
+        {
+          kind: 'table',
+          rows: tableRows.map((cells, rIdx) => ({
+            cells: cells.map((cellText) => ({
+              colSpan: 1,
+              rowSpan: 1,
+              mergedSkip: false,
+              paragraphs: [
+                {
+                  kind: 'paragraph',
+                  style: { alignment: 'left', lineSpacingPercent: 115, spacingAfterHu: 80 },
+                  runs: [
+                    {
+                      text: cellText,
+                      style: { fontFamily: '맑은 고딕', fontSizeHu: 1000, bold: rIdx === 0 },
+                    },
+                  ],
+                },
+              ],
+            })),
+          })),
+        },
+      ],
+    };
+
+    const docInfo = hydrateDocxDocumentIntoWasm(
+      wasm as unknown as Parameters<typeof hydrateDocxDocumentIntoWasm>[0],
+      docModel,
+      fileName,
+    );
+    await initializeDocument(
+      docInfo,
+      t('ui.sbMessage.filePages', { p1: fileName, p2: docInfo.pageCount }),
+      undefined,
+      'docx',
+    );
+    showToast({ message: t('hop.gridcraft.insertedToDoc') });
+  } catch (error) {
+    msg.textContent = t('hop.status.createDocumentFailed', { error: String(error) });
+    console.error('[main] GridCraft 표 문서 삽입 실패:', error);
+  } finally {
+    documentReplacementPending = false;
+  }
+}
+
+eventBus.on(OPEN_GRIDCRAFT_EVENT, (payload) => {
+  if (!gridcraftHost) return;
+  const detail = payload as { mode?: 'toggle' | 'blank' } | undefined;
+  if (detail?.mode === 'blank') {
+    gridcraftHost.openBlank();
+    syncAppSwitcherUi('gridcraft');
+    return;
+  }
+  if (gridcraftHost.isVisible()) {
+    gridcraftHost.hide();
+    syncAppSwitcherUi('document');
+  } else {
+    gridcraftHost.show();
+    syncAppSwitcherUi('gridcraft');
+  }
+});
+
+window.addEventListener('hop-open-spreadsheet-bytes', (event) => {
+  const detail = (event as CustomEvent<{ bytes?: Uint8Array; fileName?: string }>).detail;
+  if (!detail?.bytes || !detail.fileName || !gridcraftHost) return;
+  void gridcraftHost.openFileBytes(detail.bytes, detail.fileName).then(() => {
+    syncAppSwitcherUi('gridcraft');
+  });
 });
 
 initialize();
