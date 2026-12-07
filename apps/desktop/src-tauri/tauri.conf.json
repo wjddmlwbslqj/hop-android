@@ -80,6 +80,15 @@
           "identifier": "net.golbin.hop.hwpx",
           "conformsTo": ["public.data", "public.zip-archive"]
         }
+      },
+      {
+        "ext": ["docx"],
+        "name": "Word Document",
+        "description": "Microsoft Word document",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": ["org.openxmlformats.wordprocessingml.document"]
       }
     ],
     "macOS": {

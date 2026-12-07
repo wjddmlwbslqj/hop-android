@@ -1,0 +1,42 @@
+/*
+ * Word mode (DOCX documents) hides HWP-only commands. The list must match
+ * WORD_HIDDEN_COMMANDS in host/document-flavor/flavor-dom.ts (checked by tests).
+ */
+:root[data-doc-flavor="word"] [data-hwp-only],
+:root[data-doc-flavor="word"] [data-cmd="insert:para-band"],
+:root[data-doc-flavor="word"] [data-cmd="insert:field"],
+:root[data-doc-flavor="word"] [data-cmd="page:hide-current"],
+:root[data-doc-flavor="word"] [data-cmd="page:apply-hf-template"],
+:root[data-doc-flavor="word"] [data-cmd="page:new-page-num"],
+:root[data-doc-flavor="word"] [data-cmd="table:block-formula"],
+:root[data-doc-flavor="word"] [data-cmd="table:block-sum"],
+:root[data-doc-flavor="word"] [data-cmd="table:block-avg"],
+:root[data-doc-flavor="word"] [data-cmd="table:block-product"],
+:root[data-doc-flavor="word"] [data-cmd="table:thousand-sep"],
+:root[data-doc-flavor="word"] [data-cmd="table:decimal-add"],
+:root[data-doc-flavor="word"] [data-cmd="table:decimal-remove"],
+:root[data-doc-flavor="word"] [data-cmd="view:ctrl-mark"],
+:root[data-doc-flavor="word"] [data-cmd="view:grid-settings"],
+:root[data-doc-flavor="word"] #btn-align-split {
+  display: none !important;
+}
+
+.stb-doc-format {
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 3px;
+  line-height: 16px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.stb-doc-format[hidden] {
+  display: none;
+}
+
+.stb-doc-format[data-format="docx"] {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}

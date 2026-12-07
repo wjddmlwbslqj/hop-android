@@ -29,6 +29,7 @@
 @import './styles/toolbar-labels.css';
 @import './styles/color-picker.css';
 @import './styles/page-panel.css';
+@import './styles/document-flavor.css';
 
 /* ==========================================================================
    Android WebView Input, IME & Touch Optimization

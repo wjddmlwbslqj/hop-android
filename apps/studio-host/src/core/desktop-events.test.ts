@@ -97,7 +97,7 @@ describe('desktop events', () => {
       payload: { paths: ['readme.txt'] },
     });
 
-    expect(setMessage).toHaveBeenCalledWith('HWP/HWPX 파일만 열 수 있습니다');
+    expect(setMessage).toHaveBeenCalledWith('HWP/HWPX/DOCX 파일만 열 수 있습니다');
     expect(bridge.openDocumentByPath).not.toHaveBeenCalled();
   });
 
@@ -120,7 +120,7 @@ describe('desktop events', () => {
 
     await windowHandlers.get('tauri://drag-enter')?.({ payload: { paths: ['doc.HWPX'] } });
     expect(classList.toggle).toHaveBeenCalledWith('drag-over', true);
-    expect(setMessage).toHaveBeenCalledWith('HWP/HWPX 파일을 놓으면 문서를 엽니다');
+    expect(setMessage).toHaveBeenCalledWith('HWP/HWPX/DOCX 파일을 놓으면 문서를 엽니다');
 
     await windowHandlers.get('tauri://drag-leave')?.({ payload: {} });
     await windowHandlers.get('tauri://drag-drop')?.({ payload: {} });

@@ -1,5 +1,6 @@
 mod app_quit;
 mod commands;
+mod docx_save;
 mod font_catalog;
 #[cfg(target_os = "linux")]
 mod linux_runtime;
@@ -113,6 +114,8 @@ pub fn run() {
             prepare_staged_hwp_pdf_export,
             prepare_staged_hwp_save,
             commit_staged_hwp_save,
+            docx_save::prepare_staged_docx_save,
+            docx_save::commit_staged_docx_save,
             check_external_modification,
             take_pending_open_paths,
             reveal_in_folder,
@@ -235,7 +238,7 @@ fn document_path_from_os_arg(arg: &OsStr, cwd: Option<&Path>) -> Option<String> 
 pub(crate) fn document_path_from_path(path: impl AsRef<Path>) -> Option<String> {
     let path = path.as_ref();
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if ext != "hwp" && ext != "hwpx" {
+    if !matches!(ext.as_str(), "hwp" | "hwpx" | "docx") {
         return None;
     }
     Some(path.to_string_lossy().to_string())
@@ -249,6 +252,7 @@ mod tests {
     fn document_path_from_path_accepts_hwp_and_hwpx_case_insensitively() {
         assert!(document_path_from_path(PathBuf::from("/tmp/doc.hwp")).is_some());
         assert!(document_path_from_path(PathBuf::from("/tmp/doc.HWPX")).is_some());
+        assert!(document_path_from_path(PathBuf::from("/tmp/doc.docx")).is_some());
     }
 
     #[test]

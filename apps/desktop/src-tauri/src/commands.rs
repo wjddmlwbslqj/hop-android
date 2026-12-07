@@ -195,6 +195,10 @@ fn note_platform_recent_document(_app: &AppHandle, _path: &Path) -> Result<(), S
 pub fn render_document_preview(path: String) -> Result<String, String> {
     let path = PathBuf::from(path);
     ensure_document_open_path(&path)?;
+    if DocumentFormat::from_path(&path)? == DocumentFormat::Docx {
+        // DOCX previews would need the webview converter; recent lists show no thumbnail.
+        return Ok(String::new());
+    }
     let bytes = std::fs::read(&path)
         .map_err(|e| crate::ui_text::text_with("preview.readFailed", &[&path.display(), &e]))?;
     let core = editable_core_from_bytes(
@@ -402,7 +406,7 @@ fn allow_frontend_fs_file(app: &AppHandle, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn prepare_staged_file(
+pub(crate) fn prepare_staged_file(
     app: &AppHandle,
     target_path: PathBuf,
     validate_target: fn(&Path) -> Result<(), String>,
@@ -427,11 +431,7 @@ fn ensure_document_open_path(path: &Path) -> Result<(), String> {
 
 fn ensure_hwp_target_path(path: &Path) -> Result<(), String> {
     ensure_target_parent(path, crate::ui_text::text("path.saveContext"))?;
-    let format = DocumentFormat::from_path(path)?;
-    if format == DocumentFormat::Hwpx {
-        return Err(crate::ui_text::text("save.hwpxTarget").to_string());
-    }
-    Ok(())
+    DocumentFormat::from_path(path)?.ensure_hwp_save_target()
 }
 
 fn staged_hwp_save_path(target_path: &Path) -> Result<PathBuf, String> {
@@ -447,7 +447,7 @@ fn staged_hwp_pdf_export_path(target_path: &Path) -> Result<PathBuf, String> {
     staged_sibling_path(target_path, ".hop-export-", ".hwp")
 }
 
-fn ensure_target_parent(path: &Path, context: &str) -> Result<(), String> {
+pub(crate) fn ensure_target_parent(path: &Path, context: &str) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -463,7 +463,11 @@ fn ensure_target_parent(path: &Path, context: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn staged_sibling_path(target_path: &Path, marker: &str, suffix: &str) -> Result<PathBuf, String> {
+pub(crate) fn staged_sibling_path(
+    target_path: &Path,
+    marker: &str,
+    suffix: &str,
+) -> Result<PathBuf, String> {
     let file_name = target_path.file_name().ok_or_else(|| {
         crate::ui_text::text_with("path.fileNameMissing", &[&target_path.display()])
     })?;

@@ -15,6 +15,7 @@ use uuid::Uuid;
 pub enum DocumentFormat {
     Hwp,
     Hwpx,
+    Docx,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,10 +200,7 @@ impl DocumentSessionManager {
         if !allow_external_overwrite {
             session.check_external_modification_for_path(&target_path)?;
         }
-        let format = DocumentFormat::from_path(&target_path)?;
-        if format == DocumentFormat::Hwpx {
-            return Err(crate::ui_text::text("save.hwpxTarget").to_string());
-        }
+        DocumentFormat::from_path(&target_path)?.ensure_hwp_save_target()?;
         let bytes = std::fs::read(&staged_path).map_err(|e| {
             crate::ui_text::text_with("save.stagingReadFailed", &[&staged_path.display(), &e])
         })?;
@@ -211,7 +209,7 @@ impl DocumentSessionManager {
             crate::ui_text::text("save.verifyFailed"),
             crate::ui_text::text("save.convertFailed"),
         )?;
-        session.finish_hwp_save(target_path, &bytes, Some(core))?;
+        session.finish_save(target_path, &bytes, DocumentFormat::Hwp, Some(core))?;
         let _ = std::fs::remove_file(&staged_path);
         Ok(session.save_result())
     }
@@ -446,6 +444,10 @@ impl DocumentSession {
 
     pub(crate) fn ensure_core_loaded(&mut self) -> Result<&mut DocumentCore, String> {
         if self.core.is_none() {
+            // DOCX is converted in the webview; the native engine cannot parse it.
+            if self.source_format == DocumentFormat::Docx {
+                return Err(crate::ui_text::text("doc.docxNativeUnsupported").to_string());
+            }
             let source_path = self
                 .source_path
                 .as_ref()
@@ -464,7 +466,7 @@ impl DocumentSession {
         Ok(self.core.as_mut().expect("core must be loaded"))
     }
 
-    fn check_revision(&self, expected_revision: Option<u64>) -> Result<(), String> {
+    pub(crate) fn check_revision(&self, expected_revision: Option<u64>) -> Result<(), String> {
         if let Some(expected) = expected_revision {
             if expected != self.revision {
                 return Err(crate::ui_text::text_with(
@@ -476,7 +478,10 @@ impl DocumentSession {
         Ok(())
     }
 
-    fn check_external_modification_for_path(&self, target_path: &Path) -> Result<(), String> {
+    pub(crate) fn check_external_modification_for_path(
+        &self,
+        target_path: &Path,
+    ) -> Result<(), String> {
         let status = self.external_modification_status(Some(target_path))?;
         if status.changed {
             return Err(format!(
@@ -563,10 +568,11 @@ impl DocumentSession {
         Ok(())
     }
 
-    fn finish_hwp_save(
+    pub(crate) fn finish_save(
         &mut self,
         target_path: PathBuf,
         bytes: &[u8],
+        format: DocumentFormat,
         core_override: Option<DocumentCore>,
     ) -> Result<(), String> {
         atomic_write(&target_path, bytes)?;
@@ -575,7 +581,7 @@ impl DocumentSession {
             self.core = Some(core);
         }
         self.source_path = Some(target_path);
-        self.source_format = DocumentFormat::Hwp;
+        self.source_format = format;
         self.refresh_source_fingerprint_from_bytes(bytes)?;
         self.revision += 1;
         self.dirty = false;
@@ -583,7 +589,7 @@ impl DocumentSession {
         Ok(())
     }
 
-    fn save_result(&self) -> SaveResult {
+    pub(crate) fn save_result(&self) -> SaveResult {
         SaveResult {
             doc_id: self.doc_id.clone(),
             source_path: self
@@ -609,10 +615,20 @@ impl DocumentFormat {
         {
             "hwp" => Ok(Self::Hwp),
             "hwpx" => Ok(Self::Hwpx),
+            "docx" => Ok(Self::Docx),
             _ => Err(crate::ui_text::text_with(
                 "doc.unsupportedExtension",
                 &[&path.display()],
             )),
+        }
+    }
+
+    /// HWP bytes may only replace `.hwp` files; HWPX and DOCX have their own writers.
+    pub fn ensure_hwp_save_target(self) -> Result<(), String> {
+        match self {
+            Self::Hwp => Ok(()),
+            Self::Hwpx => Err(crate::ui_text::text("save.hwpxTarget").to_string()),
+            Self::Docx => Err(crate::ui_text::text("save.docxTargetForHwp").to_string()),
         }
     }
 }
@@ -751,6 +767,10 @@ mod tests {
         assert_eq!(
             DocumentFormat::from_path(Path::new("a.HWPX")).unwrap(),
             DocumentFormat::Hwpx
+        );
+        assert_eq!(
+            DocumentFormat::from_path(Path::new("a.Docx")).unwrap(),
+            DocumentFormat::Docx
         );
         assert!(DocumentFormat::from_path(Path::new("a.txt")).is_err());
     }

@@ -66,6 +66,11 @@ class MainActivity : TauriActivity() {
     assert.match(manifest, /android\.intent\.action\.SEND/);
     assert.match(manifest, /application\/x-hwp/);
     assert.match(manifest, /application\/vnd\.hancom\.hwpx/);
+    assert.equal(
+      manifest.match(/application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document/g)?.length,
+      2,
+      'VIEW and SEND filters both accept DOCX',
+    );
 
     const filePaths = await readFile(join(xmlDir, 'file_paths.xml'), 'utf8');
     assert.match(filePaths, /name="hop_files"/);
@@ -96,6 +101,7 @@ class MainActivity : TauriActivity() {
     assert.match(activity, /android\.R\.string\.selectAll/);
     assert.match(activity, /hop-android-text-action/);
     assert.match(activity, /detail: \$detailJson/);
+    assert.match(activity, /cleanName\.endsWith\("\.docx"\) -> "docx"/);
 
     const second = patchAndroidProject(mainDir);
     assert.deepEqual(second, {
@@ -143,6 +149,56 @@ class MainActivity : TauriActivity() {
     assert.match(activity, /fun showTextActions/);
     assert.match(activity, /fun openDocumentPicker/);
     assert.equal(patchAndroidProject(mainDir).activityChanged, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('patchAndroidProject upgrades HWP-only filters and activities from older builds to accept DOCX', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hop-android-docx-'));
+  try {
+    const mainDir = join(root, 'app/src/main');
+    const javaPkgDir = join(mainDir, 'java/net/golbin/hop');
+    await mkdir(javaPkgDir, { recursive: true });
+    await mkdir(join(mainDir, 'res/xml'), { recursive: true });
+    await writeFile(
+      join(mainDir, 'AndroidManifest.xml'),
+      `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <data android:mimeType="application/x-hwp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <data android:mimeType="application/x-hwp" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+`,
+    );
+    await writeFile(join(mainDir, 'res/xml/file_paths.xml'), '<paths></paths>\n');
+    await writeFile(
+      join(javaPkgDir, 'MainActivity.kt'),
+      `package net.golbin.hop
+// __HOP_ANDROID__ openDocumentPicker writeClipboard (generated before DOCX support)
+`,
+    );
+
+    const first = patchAndroidProject(mainDir);
+    assert.equal(first.manifestChanged, true);
+    assert.equal(first.activityChanged, true);
+    const manifest = await readFile(join(mainDir, 'AndroidManifest.xml'), 'utf8');
+    assert.equal(manifest.match(/wordprocessingml\.document/g)?.length, 2);
+    assert.equal(manifest.match(/android\.intent\.action\.VIEW/g)?.length, 1);
+    const activity = await readFile(join(javaPkgDir, 'MainActivity.kt'), 'utf8');
+    assert.match(activity, /"\.docx"/);
+
+    const second = patchAndroidProject(mainDir);
+    assert.equal(second.manifestChanged, false);
+    assert.equal(second.activityChanged, false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

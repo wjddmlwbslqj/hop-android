@@ -78,6 +78,15 @@ function emitStatus(services: CommandServices, message: string): void {
   services.eventBus.emit('desktop-status', message);
 }
 
+/** DOCX export simplifies unsupported formatting; say so instead of a plain "saved". */
+export function savedStatus(result: { format: string; warnings: unknown[] }): string {
+  const codes = result.format === 'docx'
+    ? result.warnings.filter((warning): warning is string => typeof warning === 'string')
+    : [];
+  if (codes.length === 0) return t('hop.status.saved');
+  return t('hop.docx.saveWarnings', { count: codes.length, codes: codes.join(', ') });
+}
+
 function reportCommandError(services: CommandServices, action: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   emitStatus(services, t('hop.status.actionFailed', { action, message }));
@@ -158,7 +167,7 @@ const desktopCommands = new Map<string, CommandDef>([
       const result = await desktop.saveDocumentFromCommand();
       if (result) {
         services.eventBus.emit('desktop-document-saved', result);
-        emitStatus(services, t('hop.status.saved'));
+        emitStatus(services, savedStatus(result));
       }
     });
   })],
@@ -171,7 +180,7 @@ const desktopCommands = new Map<string, CommandDef>([
       const result = await desktop.saveDocumentAsFromCommand();
       if (result) {
         services.eventBus.emit('desktop-document-saved', result);
-        emitStatus(services, t('hop.status.saved'));
+        emitStatus(services, savedStatus(result));
       }
     });
   })],

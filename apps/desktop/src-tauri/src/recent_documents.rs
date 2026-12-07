@@ -259,11 +259,10 @@ fn extract_content_uri_file_name(uri: &str) -> String {
     let decoded = percent_decode_utf8(path_part);
     decoded
         .split(['/', ':'])
-        .filter(|segment| !segment.is_empty())
-        .next_back()
+        .rfind(|segment| !segment.is_empty())
         .filter(|segment| {
             let lower = segment.to_ascii_lowercase();
-            lower.ends_with(".hwp") || lower.ends_with(".hwpx")
+            lower.ends_with(".hwp") || lower.ends_with(".hwpx") || lower.ends_with(".docx")
         })
         .map(str::to_string)
         .unwrap_or_else(|| "document.hwp".to_string())
@@ -310,7 +309,7 @@ fn is_supported_document_path(path: &Path) -> bool {
             .and_then(|value| value.to_str())
             .map(|value| value.to_ascii_lowercase())
             .as_deref(),
-        Some("hwp" | "hwpx")
+        Some("hwp" | "hwpx" | "docx")
     )
 }
 
@@ -479,6 +478,20 @@ mod tests {
         assert_eq!(documents.len(), 2);
         assert_eq!(documents[0].file_name, "계약서.hwpx");
         assert_eq!(documents[1].file_name, "report.hwp");
+    }
+
+    #[test]
+    fn content_uri_names_and_local_paths_accept_docx() {
+        assert_eq!(
+            extract_content_uri_file_name("content://provider/raw%3A%2Fdl%2Fplan.docx?x=1"),
+            "plan.docx"
+        );
+        assert_eq!(
+            extract_content_uri_file_name("content://provider/document/9"),
+            "document.hwp"
+        );
+        assert!(is_supported_document_path(Path::new("/tmp/Plan.DOCX")));
+        assert!(!is_supported_document_path(Path::new("/tmp/plan.doc")));
     }
 
     #[test]

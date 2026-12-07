@@ -17,6 +17,10 @@ const HWP_MIME_TYPES = [
   'application/octet-stream',
 ];
 
+const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DOCUMENT_MIME_TYPES = [...HWP_MIME_TYPES, DOCX_MIME_TYPE];
+const DOCX_MIME_DATA = `<data android:mimeType="${DOCX_MIME_TYPE}" />`;
+
 const VIEW_INTENT_FILTER = [
   '            <intent-filter>',
   '                <action android:name="android.intent.action.VIEW" />',
@@ -24,7 +28,7 @@ const VIEW_INTENT_FILTER = [
   '                <category android:name="android.intent.category.BROWSABLE" />',
   '                <data android:scheme="content" />',
   '                <data android:scheme="file" />',
-  ...HWP_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
+  ...DOCUMENT_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
   '            </intent-filter>',
 ].join('\n');
 
@@ -32,7 +36,7 @@ const SEND_INTENT_FILTER = [
   '            <intent-filter>',
   '                <action android:name="android.intent.action.SEND" />',
   '                <category android:name="android.intent.category.DEFAULT" />',
-  ...HWP_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
+  ...DOCUMENT_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
   '            </intent-filter>',
 ].join('\n');
 
@@ -43,6 +47,9 @@ function patchAndroidManifest(manifestPath) {
     throw new Error(`AndroidManifest.xml not found at ${manifestPath}`);
   }
   let xml = readFileSync(manifestPath, 'utf8');
+  const upgraded = addDocxMimeToHwpFilters(xml);
+  const changedByUpgrade = upgraded !== xml;
+  xml = upgraded;
   const additions = [];
   if (!xml.includes('android.intent.action.VIEW') || !xml.includes('application/x-hwp')) {
     additions.push(VIEW_INTENT_FILTER);
@@ -50,7 +57,10 @@ function patchAndroidManifest(manifestPath) {
   if (!xml.includes('android.intent.action.SEND')) {
     additions.push(SEND_INTENT_FILTER);
   }
-  if (additions.length === 0) return false;
+  if (additions.length === 0) {
+    if (changedByUpgrade) writeFileSync(manifestPath, xml, 'utf8');
+    return changedByUpgrade;
+  }
 
   const closingActivity = '</activity>';
   const idx = xml.indexOf(closingActivity);
@@ -60,6 +70,16 @@ function patchAndroidManifest(manifestPath) {
   xml = `${xml.slice(0, idx)}${additions.join('\n')}\n        ${xml.slice(idx)}`;
   writeFileSync(manifestPath, xml, 'utf8');
   return true;
+}
+
+// Manifests patched before DOCX support list only HWP MIME types; add DOCX
+// next to each existing HWP entry so VIEW/SEND filters accept Word files too.
+function addDocxMimeToHwpFilters(xml) {
+  if (xml.includes(DOCX_MIME_TYPE)) return xml;
+  return xml.replace(
+    /^([ \t]*)<data android:mimeType="application\/x-hwp" \/>\r?\n/gm,
+    (line, indent) => `${line}${indent}${DOCX_MIME_DATA}\n`,
+  );
 }
 
 function patchFileProviderPaths(filePathsPath) {
@@ -265,7 +285,11 @@ class MainActivity : TauriActivity() {
     val hex = digest.joinToString("") { "%02x".format(it) }
     val rawName = fileName?.trim().orEmpty().ifEmpty { Uri.parse(uriString).lastPathSegment.orEmpty() }
     val cleanName = rawName.substringBefore('?').substringBefore('#').lowercase()
-    val ext = if (cleanName.endsWith(".hwpx")) "hwpx" else "hwp"
+    val ext = when {
+      cleanName.endsWith(".hwpx") -> "hwpx"
+      cleanName.endsWith(".docx") -> "docx"
+      else -> "hwp"
+    }
     return File(recentCacheDir(), "\${hex}.\${ext}")
   }
 
@@ -675,7 +699,8 @@ function patchMainActivity(javaRoot) {
     existing.includes(MAIN_ACTIVITY_MARKER) &&
     existing.includes('openDocumentPicker') &&
     existing.includes('writeClipboard') &&
-    existing.includes('showTextActions')
+    existing.includes('showTextActions') &&
+    existing.includes('".docx"')
   ) {
     return false;
   }

@@ -5,7 +5,7 @@ export interface DocumentTabEntry {
   docId: string | null;
   title: string;
   sourcePath: string | null;
-  format: 'hwp' | 'hwpx';
+  format: 'hwp' | 'hwpx' | 'docx';
   dirty: boolean;
   bytes: Uint8Array | null;
   docInfo: DocumentInfo;

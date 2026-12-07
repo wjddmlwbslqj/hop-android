@@ -9,7 +9,7 @@
 - `apps/desktop/src-tauri/src/font_catalog.rs`: Android 시스템 폰트 경로(`/system/fonts`) 스캔 추가
 - `apps/desktop/src-tauri/capabilities/`: `default.json`(공통)과 `desktop.json`(데스크톱 전용) 분리
 - `apps/desktop/src-tauri/tauri.android.conf.json`: Android 전용 오버레이 설정 (`minSdkVersion: 24`)
-- `scripts/patch-android-manifest.mjs`: `.hwp` / `.hwpx` 파일 열기 Intent Filter 자동 주입
+- `scripts/patch-android-manifest.mjs`: `.hwp` / `.hwpx` / `.docx` 파일 열기 Intent Filter 자동 주입 (이전에 HWP만 등록된 manifest에는 DOCX MIME을 덧붙이고, 최근 문서 캐시는 `.docx` 확장자를 유지)
 - `.github/workflows/hop-android.yml`: GitHub Actions 자동 APK 빌드 워크플로
 
 ---

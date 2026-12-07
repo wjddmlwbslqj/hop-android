@@ -20,7 +20,8 @@ import { CommandPalette, ContextMenu, MenuBar, MODAL_DIALOG_CLOSED_EVENT, initSt
 import { hasPendingWebFonts, loadWebFonts } from '@/core/font-loader';
 import { loadStoredLocalFonts } from '@/core/local-fonts';
 import { isSupportedDocumentPath } from '@/core/document-files';
-import { loadDocumentForOpen } from './core/document-open';
+import { loadDocumentForOpen, withConversionNotice } from './core/document-open';
+import { DOCUMENT_FORMAT_CHANGED, mountDocumentFlavor, resolveActiveDocumentFormat } from './host/document-flavor';
 import { initToolbarLabels } from './host/toolbar-labels';
 import { initLanguageMenu } from './host/language';
 import { confirmSaveBeforeReplacingDocument } from '@/upstream/commands';
@@ -179,6 +180,7 @@ async function initialize(): Promise<void> {
     enhanceCustomSelects(document);
 
     new MenuBar(document.getElementById('menu-bar')!, eventBus, dispatcher, registry);
+    mountDocumentFlavor({ eventBus, registry, resolveFormat: () => resolveActiveDocumentFormat(wasm) });
     installNonEditorContextMenuGuards(document);
     mountPagePanel({ wasm, eventBus, dispatcher, services: commandServices });
 
@@ -401,6 +403,7 @@ function setupTabManager(): void {
       toolbar?.setEnabled(false);
       documentState.markClean('tabs-closed');
       desktopBridge.clearActiveTabDocument?.();
+      eventBus.emit(DOCUMENT_FORMAT_CHANGED, null);
       void homeScreen?.refresh(false);
     },
   });
@@ -428,6 +431,7 @@ function setupTabManager(): void {
     tabManager?.syncActiveMetadata({
       dirty: false,
       title: activeMeta?.fileName || wasm.fileName,
+      format: resolveActiveDocumentFormat(wasm),
       ...(saved?.docId ? { docId: saved.docId } : {}),
       ...(saved?.sourcePath !== undefined ? { sourcePath: saved.sourcePath } : {}),
     });
@@ -775,7 +779,7 @@ async function initializeDocument(
         docId: activeMeta?.docId ?? null,
         title: activeMeta?.fileName || wasm.fileName || displayName,
         sourcePath: activeMeta?.sourcePath ?? null,
-        format: activeMeta?.format ?? (wasm.getSourceFormat() === 'hwpx' ? 'hwpx' : 'hwp'),
+        format: resolveActiveDocumentFormat(wasm),
         dirty: false,
         bytes: sourceBytes ?? null,
         docInfo,
@@ -787,6 +791,7 @@ async function initializeDocument(
         await canvasView.refreshFontResources();
       });
     }
+    eventBus.emit(DOCUMENT_FORMAT_CHANGED, resolveActiveDocumentFormat(wasm));
   } catch (error) {
     console.error('[initDoc] 오류:', error);
     if (window.innerWidth < 768) alert(t('hop.status.initError', { error: String(error) }));
@@ -824,7 +829,10 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
     const elapsed = performance.now() - startTime;
     await initializeDocument(
       docInfo,
-      t('ui.sbMessage.filePagesTimed', { p1: file.name, p2: docInfo.pageCount, p3: elapsed.toFixed(1) }),
+      withConversionNotice(
+        t('ui.sbMessage.filePagesTimed', { p1: file.name, p2: docInfo.pageCount, p3: elapsed.toFixed(1) }),
+        docInfo,
+      ),
       data,
     );
   } catch (error) {

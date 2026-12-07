@@ -10,6 +10,9 @@ describe('document-files', () => {
   it('matches supported document paths and Android content URIs', () => {
     expect(isSupportedDocumentPath('report.hwp')).toBe(true);
     expect(isSupportedDocumentPath('report.HWPX')).toBe(true);
+    expect(isSupportedDocumentPath('report.docx')).toBe(true);
+    expect(isSupportedDocumentPath('C:\\Docs\\Report.DOCX')).toBe(true);
+    expect(isSupportedDocumentPath('report.doc')).toBe(false);
     expect(isSupportedDocumentPath('content://com.android.providers.downloads/document/42')).toBe(true);
     expect(isContentUri('content://com.android.providers.downloads/document/42')).toBe(true);
     expect(isContentUri('/tmp/report.hwp')).toBe(false);
@@ -20,6 +23,7 @@ describe('document-files', () => {
     expect(hasSupportedDocumentPath(['notes.txt', 'report.hwpx'])).toBe(true);
     expect(hasSupportedDocumentPath(['notes.txt', 'content://docs/1'])).toBe(true);
     expect(hasSupportedDocumentPath(['notes.txt', 'report.pdf'])).toBe(false);
+    expect(hasSupportedDocumentPath(['notes.txt', 'memo.docx'])).toBe(true);
   });
 
   it('returns the most recent supported document path', () => {

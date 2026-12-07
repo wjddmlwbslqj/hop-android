@@ -334,7 +334,7 @@ describe('TauriBridge', () => {
 
     expect(openMock).toHaveBeenCalledWith({
       multiple: false,
-      filters: [{ name: 'HWP/HWPX 문서', extensions: ['hwp', 'hwpx'] }],
+      filters: [{ name: 'HWP/HWPX/DOCX 문서', extensions: ['hwp', 'hwpx', 'docx'] }],
     });
     expect(loaded?.message).toBe('dialog.hwpx — 3페이지');
   });
@@ -520,7 +520,7 @@ describe('TauriBridge', () => {
 
     expect(saveMock).toHaveBeenCalledWith({
       defaultPath: 'source.hwp',
-      filters: [{ name: 'HWP 문서', extensions: ['hwp'] }],
+      filters: [{ name: 'HWP 문서', extensions: ['hwp'] }, { name: 'Word 문서', extensions: ['docx'] }],
     });
     expect(saved).toMatchObject({
       docId: 'doc-1',
