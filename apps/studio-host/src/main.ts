@@ -1,4 +1,4 @@
-import { t } from './hop-i18n';
+import { getLocale, t } from './hop-i18n';
 import { createBridge, isTauriRuntime } from '@/core/bridge-factory';
 import {
   applyDesktopChromePlatformState,
@@ -29,6 +29,7 @@ import {
   type DocumentFormat,
 } from './core/document-files';
 import { createBlankDocxDocument, isDocxBytes } from './core/docx';
+import { isMarkdownOrTextFileName } from './core/formats/markdown';
 import { loadDocumentForOpen } from './core/document-open';
 import { initToolbarLabels } from './host/toolbar-labels';
 import { initLanguageMenu } from './host/language';
@@ -50,6 +51,13 @@ import { mountAndroidTextActions } from './host/android-text-actions';
 import { beginLoadingOverlay, yieldToNextPaint } from './ui/loading-overlay';
 import { createToolbarPopup, observeStyleOverflowPortal } from './ui/toolbar-popup';
 import { mountDocumentFormatMode, type DocumentFormatModeController } from './host/document-format-mode';
+import { createDocumentFromTemplate, type DocumentTemplateId } from './host/wordcraft/document-templates';
+import { mountTellMe } from './host/wordcraft/tell-me';
+import { mountWordCount } from './host/wordcraft/word-count';
+import { mountHeadingsPanel } from './host/wordcraft/headings-panel';
+import { mountReadAloud } from './host/wordcraft/read-aloud';
+import { mountReadingModes } from './host/wordcraft/reading-modes';
+import { mountMobilePill } from './host/wordcraft/mobile-pill';
 
 const wasm = createBridge();
 const eventBus = new EventBus();
@@ -133,6 +141,9 @@ async function initialize(): Promise<void> {
       createNewDocxDocument: () => {
         dispatcher.dispatch('file:new-docx');
       },
+      createFromTemplate: (templateId, format) => {
+        void createDocumentFromTemplateFlow(templateId, format);
+      },
       onBeforeDocumentReplace: () => {
         tabManager?.snapshotActiveTab();
       },
@@ -202,6 +213,30 @@ async function initialize(): Promise<void> {
     new MenuBar(document.getElementById('menu-bar')!, eventBus, dispatcher, registry);
     installNonEditorContextMenuGuards(document);
     mountPagePanel({ wasm, eventBus, dispatcher, services: commandServices });
+    mountTellMe({ registry, dispatcher, eventBus, getContext: commandServices.getContext });
+    mountWordCount({
+      wasm: wasm as unknown as Parameters<typeof mountWordCount>[0]['wasm'],
+      eventBus,
+      dispatcher,
+    });
+    mountHeadingsPanel({
+      wasm: wasm as unknown as Parameters<typeof mountHeadingsPanel>[0]['wasm'],
+      eventBus,
+      getInputHandler: () => inputHandler as never,
+      getCanvasView: () => canvasView,
+    });
+    mountReadAloud({
+      wasm: wasm as unknown as Parameters<typeof mountReadAloud>[0]['wasm'],
+      eventBus,
+      getInputHandler: () => inputHandler as never,
+      getCanvasView: () => canvasView,
+    });
+    mountReadingModes({ eventBus });
+    mountMobilePill({
+      eventBus,
+      dispatcher,
+      getAndroidIme: () => androidIme,
+    });
 
     // 툴바 내 data-cmd 버튼 클릭/터치 → 커맨드 디스패치 (안드로이드 터치 호환)
     document.querySelectorAll('.tb-btn[data-cmd]').forEach(btn => {
@@ -549,7 +584,7 @@ function setupAndroidHandlers(container: HTMLElement): void {
       const target = ev.target as HTMLElement | null;
       if (
         target?.closest(
-          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #status-bar, #hop-doc-tabs, button, input, select',
+          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #hop-mobile-pill, #hop-read-aloud-bar, #hop-headings-panel, #hop-tell-me-backdrop, #hop-word-count-backdrop, #status-bar, #hop-doc-tabs, button, input, select',
         )
       ) {
         return;
@@ -575,13 +610,24 @@ function updateNoticeActions(bridge: unknown): UpdateNoticeActions {
   };
 }
 
+const WORDCRAFT_EDITOR_TEXTAREA_SHORTCUTS = new Set([
+  'tools:tell-me',
+  'format:change-case',
+  'format:grow-font',
+  'format:shrink-font',
+]);
+
 function setupGlobalShortcuts(): void {
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;
 
     const target = e.target;
+    const isEditorTextarea =
+      target instanceof HTMLTextAreaElement &&
+      (target.classList.contains('ime-input') || Boolean(target.closest('#scroll-container')));
     if (
       target instanceof HTMLElement &&
+      !isEditorTextarea &&
       (target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
@@ -592,6 +638,7 @@ function setupGlobalShortcuts(): void {
 
     const commandId = matchGlobalShortcut(e, Boolean(inputHandler?.isActive()));
     if (!commandId) return;
+    if (isEditorTextarea && !WORDCRAFT_EDITOR_TEXTAREA_SHORTCUTS.has(commandId)) return;
 
     const commandDispatcher = dispatcher as { isEnabled?: (id: string) => boolean };
     if (
@@ -615,7 +662,7 @@ function setupFileInput(): void {
     delete input.dataset.skipUnsavedGuard;
     const file = input.files?.[0];
     if (!file) return;
-    if (!isSupportedDocumentPath(file.name)) {
+    if (!isSupportedDocumentPath(file.name) && !isMarkdownOrTextFileName(file.name)) {
       alert(t('hop.status.onlyHwpSupported'));
       fileInput.value = '';
       return;
@@ -644,7 +691,7 @@ function setupFileInput(): void {
     if (isTauriRuntime()) return;
     const file = e.dataTransfer?.files[0];
     if (!file) return;
-    if (!isSupportedDocumentPath(file.name)) {
+    if (!isSupportedDocumentPath(file.name) && !isMarkdownOrTextFileName(file.name)) {
       alert(t('hop.status.onlyHwpSupported'));
       return;
     }
@@ -921,9 +968,10 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
       msg.textContent = previousMessage;
       return;
     }
-    const fileFormat: DocumentFormat = (await isDocxBytes(data))
-      ? 'docx'
-      : detectDocumentFormatFromName(file.name);
+    const fileFormat: DocumentFormat =
+      (await isDocxBytes(data)) || isMarkdownOrTextFileName(file.name)
+        ? 'docx'
+        : detectDocumentFormatFromName(file.name);
     const elapsed = performance.now() - startTime;
     await initializeDocument(
       docInfo,
@@ -938,6 +986,43 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
     if (window.innerWidth < 768) alert(errMsg);
   } finally {
     releaseOverlay?.();
+    documentReplacementPending = false;
+  }
+}
+
+async function createDocumentFromTemplateFlow(
+  templateId: DocumentTemplateId,
+  format: 'docx' | 'hwp',
+): Promise<void> {
+  if (documentReplacementPending) return;
+  documentReplacementPending = true;
+  const msg = sbMessage();
+  try {
+    tabManager?.snapshotActiveTab();
+    msg.textContent = t('hop.status.creatingDocument');
+    const desktopPayload = format === 'docx'
+      ? await createDesktopDocxDocument(wasm)
+      : await createDesktopDocument(wasm);
+    if (isTauriRuntime() && !desktopPayload) return;
+    if (!desktopPayload && !await canReplaceCurrentDocument()) return;
+
+    const lang = getLocale() === 'en' ? 'en' : 'ko';
+    const { docInfo, fileName } = createDocumentFromTemplate(
+      wasm as unknown as Parameters<typeof createDocumentFromTemplate>[0],
+      templateId,
+      format,
+      lang,
+    );
+    await initializeDocument(
+      docInfo,
+      t('ui.sbMessage.filePages', { p1: fileName, p2: docInfo.pageCount }),
+      undefined,
+      format,
+    );
+  } catch (error) {
+    msg.textContent = t('hop.status.createDocumentFailed', { error: String(error) });
+    console.error('[main] 서식 파일 생성 실패:', error);
+  } finally {
     documentReplacementPending = false;
   }
 }

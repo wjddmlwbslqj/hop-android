@@ -178,7 +178,7 @@ test('patchAndroidProject upgrades a pre-DOCX manifest with DOCX VIEW filter ide
       `package net.golbin.hop
 
 class MainActivity : TauriActivity() {
-  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions endsWith(".docx")
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx")
 }
 `,
     );
@@ -192,6 +192,47 @@ class MainActivity : TauriActivity() {
     );
     const second = patchAndroidProject(mainDir);
     assert.deepEqual(second, { manifestChanged: false, filePathsChanged: false, activityChanged: false });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('patchAndroidProject upgrades pre-TTS MainActivity with TextToSpeech bridge idempotently', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hop-android-tts-upgrade-'));
+  try {
+    const mainDir = join(root, 'app/src/main');
+    const javaPkgDir = join(mainDir, 'java/net/golbin/hop');
+    await mkdir(javaPkgDir, { recursive: true });
+    await mkdir(join(mainDir, 'res/xml'), { recursive: true });
+    await writeFile(
+      join(mainDir, 'AndroidManifest.xml'),
+      `<manifest><application><activity android:name=".MainActivity">
+<intent-filter><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.SEND" /></intent-filter>
+</activity></application></manifest>
+`,
+    );
+    await writeFile(
+      join(mainDir, 'res/xml/file_paths.xml'),
+      '<paths><files-path name="hop_files" path="." /><cache-path name="hop_cache" path="." /></paths>\n',
+    );
+    await writeFile(
+      join(javaPkgDir, 'MainActivity.kt'),
+      `package net.golbin.hop
+
+class MainActivity : TauriActivity() {
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions endsWith(".docx")
+}
+`,
+    );
+
+    const first = patchAndroidProject(mainDir);
+    assert.equal(first.activityChanged, true);
+    const activity = await readFile(join(javaPkgDir, 'MainActivity.kt'), 'utf8');
+    assert.match(activity, /fun speakText/);
+    assert.match(activity, /fun stopSpeaking/);
+    assert.match(activity, /TextToSpeech/);
+    assert.equal(patchAndroidProject(mainDir).activityChanged, false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

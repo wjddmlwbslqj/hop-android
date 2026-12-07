@@ -13,6 +13,8 @@ export interface HopAndroidNativeBridge {
   readClipboardJson?(): string;
   showTextActions?(rectJson: string, hasSelection: boolean): boolean;
   hideTextActions?(): boolean;
+  speakText?(text: string, rate: number): boolean;
+  stopSpeaking?(): boolean;
 }
 
 export type AndroidTextAction = 'cut' | 'copy' | 'paste' | 'select-all';
@@ -342,6 +344,38 @@ export function hideAndroidTextActions(): boolean {
   } catch {
     return false;
   }
+}
+
+const ANDROID_TTS_DONE_EVENT = 'hop-android-tts-done';
+
+export function speakTextOnAndroid(text: string, rate = 1.0): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.speakText) return false;
+  try {
+    return Boolean(bridge.speakText(text, rate));
+  } catch {
+    return false;
+  }
+}
+
+export function stopSpeakingOnAndroid(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.stopSpeaking) return false;
+  try {
+    return Boolean(bridge.stopSpeaking());
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeAndroidTtsDone(handler: () => void): () => void {
+  const win = getAndroidWindow();
+  if (!win || typeof win.addEventListener !== 'function') return () => {};
+  const listener = () => handler();
+  win.addEventListener(ANDROID_TTS_DONE_EVENT, listener);
+  return () => {
+    win.removeEventListener?.(ANDROID_TTS_DONE_EVENT, listener);
+  };
 }
 
 /** Menu clicks on the native bar arrive as `hop-android-text-action` window events. */

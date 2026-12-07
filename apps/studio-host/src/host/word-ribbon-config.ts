@@ -1,6 +1,6 @@
 import { t } from '../hop-i18n';
 
-export type WordRibbonTabId = 'home' | 'insert' | 'layout' | 'view';
+export type WordRibbonTabId = 'home' | 'insert' | 'layout' | 'review' | 'view';
 
 export interface WordQuickStylePreset {
   id: 'normal' | 'h1' | 'h2' | 'h3';
@@ -63,6 +63,7 @@ export const WORD_TAB_DEFS: readonly { id: WordRibbonTabId; labelKey: Parameters
   { id: 'home', labelKey: 'hop.wordRibbon.tabHome' },
   { id: 'insert', labelKey: 'hop.wordRibbon.tabInsert' },
   { id: 'layout', labelKey: 'hop.wordRibbon.tabLayout' },
+  { id: 'review', labelKey: 'hop.wordRibbon.tabReview' },
   { id: 'view', labelKey: 'hop.wordRibbon.tabView' },
 ];
 
@@ -75,10 +76,16 @@ export const WORD_CLIPBOARD_COMMANDS: readonly WordRibbonCommandDef[] = [
 ];
 
 export const WORD_CHAR_STYLE_COMMANDS: readonly WordRibbonCommandDef[] = [
+  { cmd: 'format:grow-font', labelKey: 'hop.format.growFont', iconText: 'A↑' },
+  { cmd: 'format:shrink-font', labelKey: 'hop.format.shrinkFont', iconText: 'A↓' },
   { cmd: 'format:bold', labelKey: 'command.format.bold.label', iconText: 'B', className: 'is-bold', activeWhen: 'bold' },
   { cmd: 'format:italic', labelKey: 'command.format.italic.label', iconText: 'I', className: 'is-italic', activeWhen: 'italic' },
   { cmd: 'format:underline', labelKey: 'command.format.underline.label', iconText: 'U', className: 'is-underline', activeWhen: 'underline' },
   { cmd: 'format:strikethrough', labelKey: 'command.format.strikethrough.registryLabel', iconText: 'S', className: 'is-strike', activeWhen: 'strikethrough' },
+  { cmd: 'format:subscript', labelKey: 'hop.format.subscript', iconText: 'X₂' },
+  { cmd: 'format:superscript', labelKey: 'hop.format.superscript', iconText: 'X²' },
+  { cmd: 'format:change-case', labelKey: 'hop.format.changeCase', iconText: 'Aa' },
+  { cmd: 'format:clear-formatting', labelKey: 'hop.format.clearFormatting', iconText: '⌫' },
 ];
 
 export const WORD_ALIGN_COMMANDS: readonly WordRibbonCommandDef[] = [
@@ -119,8 +126,19 @@ export const WORD_ARRANGE_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'insert:arrange-back', labelKey: 'command.insert.arrangeBack.registryLabel', iconText: '⤓' },
 ];
 
+export const WORD_REVIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
+  { cmd: 'tools:word-count', labelKey: 'hop.wordCount.title', iconText: '123' },
+  { cmd: 'tools:read-aloud', labelKey: 'hop.readAloud.title', iconText: '🔊' },
+  { cmd: 'edit:find', labelKey: 'command.edit.find.label', iconText: '🔍' },
+  { cmd: 'edit:find-replace', labelKey: 'command.edit.findReplace.label', iconText: '⇄' },
+  { cmd: 'file:export-markdown', labelKey: 'hop.menu.exportMarkdown', iconText: 'MD' },
+];
+
 export const WORD_VIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'view:page-panel', labelKey: 'hop.wordRibbon.pagePanel', iconText: '◫' },
+  { cmd: 'view:headings-panel', labelKey: 'hop.headings.title', iconText: '📑' },
+  { cmd: 'view:dark-pages', labelKey: 'hop.view.darkPages', iconText: '🌙' },
+  { cmd: 'view:focus-mode', labelKey: 'hop.view.focusMode', iconText: '⛶' },
   { cmd: 'view:zoom-fit-width', labelKey: 'command.view.zoomFitWidth.label', iconText: '↔' },
   { cmd: 'view:zoom-fit-page', labelKey: 'command.view.zoomFitPage.label', iconText: '⊡' },
   { cmd: 'view:zoom-in', labelKey: 'command.view.zoomIn.label', iconText: '+' },

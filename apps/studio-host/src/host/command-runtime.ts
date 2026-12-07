@@ -18,6 +18,12 @@ import { assertUniqueCommandIds } from '../command/replace-upstream-commands';
 import { toolbarLabelsCommand } from './toolbar-labels';
 import { languageCommands } from './language';
 import { pagePanelCommands, pagePanelToggleCommand } from './page-panel/page-commands';
+import { tellMeCommand } from './wordcraft/tell-me';
+import { wordCountCommand } from './wordcraft/word-count';
+import { headingsPanelCommand } from './wordcraft/headings-panel';
+import { readAloudCommand } from './wordcraft/read-aloud';
+import { readingModeCommands } from './wordcraft/reading-modes';
+import { formatPowerupCommands } from './wordcraft/format-powerups';
 import { t } from '../hop-i18n';
 
 interface CommandRuntimeDependencies {
@@ -43,12 +49,19 @@ export interface CommandRuntime {
 const commandContributions: readonly CommandDef[][] = [
   fileCommands,
   editCommands,
-  [...viewCommands, toolbarLabelsCommand, ...languageCommands, pagePanelToggleCommand],
-  formatCommands,
+  [
+    ...viewCommands,
+    toolbarLabelsCommand,
+    ...languageCommands,
+    pagePanelToggleCommand,
+    headingsPanelCommand,
+    ...readingModeCommands,
+  ],
+  [...formatCommands, ...formatPowerupCommands],
   insertCommands,
   tableCommands,
   [...pageCommands, ...pagePanelCommands],
-  toolCommands,
+  [...toolCommands, tellMeCommand, wordCountCommand, readAloudCommand],
 ];
 
 assertUniqueCommandIds(commandContributions);

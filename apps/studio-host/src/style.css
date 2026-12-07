@@ -30,6 +30,7 @@
 @import './styles/color-picker.css';
 @import './styles/page-panel.css';
 @import './styles/format-mode.css';
+@import './styles/wordcraft-features.css';
 
 /* ==========================================================================
    Android WebView Input, IME & Touch Optimization
@@ -49,6 +50,8 @@ body {
 #icon-toolbar,
 #style-bar,
 #hop-word-ribbon,
+#hop-mobile-pill,
+#hop-read-aloud-bar,
 #status-bar,
 #hop-doc-tabs,
 button {

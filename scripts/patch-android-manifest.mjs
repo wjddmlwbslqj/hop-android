@@ -149,6 +149,8 @@ import android.os.Bundle
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.OpenableColumns
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.view.ActionMode
 import android.view.Menu
@@ -164,6 +166,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.Executors
 
 private const val TEXT_ACTION_CUT = 1
@@ -180,6 +183,13 @@ class MainActivity : TauriActivity() {
   private var attachedWebView: WebView? = null
   // Touched on the UI thread only.
   private var textActionMode: ActionMode? = null
+  private var ttsEngine: TextToSpeech? = null
+  @Volatile
+  private var ttsReady: Boolean = false
+  @Volatile
+  private var pendingTtsText: String? = null
+  @Volatile
+  private var pendingTtsRate: Float = 1.0f
 
   private val openDocumentLauncher =
     registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -218,8 +228,73 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    runCatching {
+      ttsEngine?.stop()
+      ttsEngine?.shutdown()
+    }
+    ttsEngine = null
+    ttsReady = false
     cacheExecutor.shutdown()
     super.onDestroy()
+  }
+
+  private fun dispatchTtsDoneToWebView() {
+    val script = "window.dispatchEvent(new CustomEvent('hop-android-tts-done'));"
+    runOnUiThread {
+      attachedWebView?.evaluateJavascript(script, null)
+    }
+  }
+
+  private fun speakNativeTts(text: String, rate: Float): Boolean {
+    val clean = text.trim()
+    if (clean.isEmpty()) return false
+    val clampedRate = rate.coerceIn(0.5f, 2.5f)
+    runOnUiThread {
+      val existing = ttsEngine
+      if (existing != null && ttsReady) {
+        existing.setSpeechRate(clampedRate)
+        existing.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "hop-tts-\${System.nanoTime()}")
+        return@runOnUiThread
+      }
+      pendingTtsText = clean
+      pendingTtsRate = clampedRate
+      if (existing == null) {
+        var instance: TextToSpeech? = null
+        instance = TextToSpeech(this@MainActivity) { status ->
+          if (status == TextToSpeech.SUCCESS) {
+            val engine = instance ?: return@TextToSpeech
+            runCatching { engine.language = Locale.getDefault() }
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+              override fun onStart(utteranceId: String?) {}
+              override fun onDone(utteranceId: String?) {
+                dispatchTtsDoneToWebView()
+              }
+              @Deprecated("Deprecated in Java")
+              override fun onError(utteranceId: String?) {
+                dispatchTtsDoneToWebView()
+              }
+            })
+            ttsReady = true
+            val queued = pendingTtsText
+            pendingTtsText = null
+            if (!queued.isNullOrEmpty()) {
+              engine.setSpeechRate(pendingTtsRate)
+              engine.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "hop-tts-\${System.nanoTime()}")
+            }
+          }
+        }
+        ttsEngine = instance
+      }
+    }
+    return true
+  }
+
+  private fun stopNativeTts(): Boolean {
+    pendingTtsText = null
+    runOnUiThread {
+      runCatching { ttsEngine?.stop() }
+    }
+    return true
   }
 
   private fun captureIncomingIntent(intent: Intent, notifyWebView: Boolean) {
@@ -683,6 +758,16 @@ class MainActivity : TauriActivity() {
       }
       return true
     }
+
+    @JavascriptInterface
+    fun speakText(text: String, rate: Float): Boolean {
+      return speakNativeTts(text, rate)
+    }
+
+    @JavascriptInterface
+    fun stopSpeaking(): Boolean {
+      return stopNativeTts()
+    }
   }
 }
 `;
@@ -697,6 +782,7 @@ function patchMainActivity(javaRoot) {
     existing.includes('openDocumentPicker') &&
     existing.includes('writeClipboard') &&
     existing.includes('showTextActions') &&
+    existing.includes('speakText') &&
     existing.includes('endsWith(".docx")')
   ) {
     return false;

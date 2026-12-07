@@ -26,6 +26,7 @@
           <div class="md-item disabled" data-cmd="file:save-as-hwp"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.saveAsHwp">HWP로 저장...</span></div>
           <div class="md-sep"></div>
           <div class="md-item disabled" data-cmd="file:export-pdf"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.exportPdf">PDF 내보내기</span></div>
+          <div class="md-item disabled" data-cmd="file:export-markdown"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.exportMarkdown">Markdown(.md) 내보내기</span></div>
           <div class="md-item disabled" data-cmd="file:page-setup"><span class="md-icon icon-page-setup"></span><span class="md-label" data-i18n="command.file.pageSetup.label">편집 용지</span><span class="md-shortcut">F7</span></div>
           <div class="md-item disabled" data-cmd="file:print"><span class="md-icon icon-print"></span><span class="md-label" data-i18n="command.file.print.label">인쇄</span><span class="md-shortcut">Ctrl+P</span></div>
           <div class="md-sep"></div>
@@ -51,6 +52,8 @@
           <div class="md-item" data-cmd="edit:find-replace"><span class="md-icon icon-find-replace"></span><span class="md-label" data-i18n="command.edit.findReplace.label">찾아 바꾸기(E)</span><span class="md-shortcut">Ctrl+F2</span></div>
           <div class="md-item" data-cmd="edit:find-again"><span class="md-icon"></span><span class="md-label" data-i18n="command.edit.findAgain.label">다시 찾기(X)</span><span class="md-shortcut">Ctrl+L</span></div>
           <div class="md-item" data-cmd="edit:goto"><span class="md-icon"></span><span class="md-label" data-i18n="command.edit.goto.label">찾아가기(G)</span><span class="md-shortcut">Alt+G</span></div>
+          <div class="md-sep"></div>
+          <div class="md-item" data-cmd="tools:tell-me"><span class="md-icon"></span><span class="md-label" data-i18n="hop.tellMe.commandLabel">명령 검색</span><span class="md-shortcut">Ctrl+K</span></div>
         </div>
       </div>
       <!-- ── 보기 ── -->
@@ -96,6 +99,13 @@
           <div class="md-sep"></div>
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:toolbar-labels"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.toolbarLabels">도구 상자 라벨 표시</span></div>
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:page-panel"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.pagePanel">쪽 목록 창</span></div>
+          <div class="md-item" data-cmd="view:headings-panel"><span class="md-icon"></span><span class="md-label" data-i18n="hop.headings.title">제목 개요</span></div>
+          <div class="md-item" role="menuitemcheckbox" data-cmd="view:dark-pages"><span class="md-icon"></span><span class="md-label" data-i18n="hop.view.darkPages">어두운 페이지 배경</span></div>
+          <div class="md-item" role="menuitemcheckbox" data-cmd="view:focus-mode"><span class="md-icon"></span><span class="md-label" data-i18n="hop.view.focusMode">집중 읽기 모드</span></div>
+          <div class="md-sep"></div>
+          <div class="md-item" data-cmd="tools:word-count"><span class="md-icon"></span><span class="md-label" data-i18n="hop.wordCount.title">문서 통계</span></div>
+          <div class="md-item" data-cmd="tools:read-aloud"><span class="md-icon"></span><span class="md-label" data-i18n="hop.readAloud.title">소리 내어 읽기</span></div>
+          <div class="md-sep"></div>
           <div class="md-item" data-cmd="view:ctrl-mark"><span class="md-icon icon-ctrl-mark"></span><span class="md-label" data-i18n="command.view.ctrlMark.label">조판 부호</span><span class="md-shortcut">Ctrl+G,C</span></div>
           <div class="md-item" data-cmd="view:para-mark"><span class="md-icon icon-para-mark"></span><span class="md-label" data-i18n="command.view.paraMark.label">문단 부호</span><span class="md-shortcut">Ctrl+G,T</span></div>
           <div class="md-item" data-cmd="view:border-transparent"><span class="md-icon"></span><span class="md-label" data-i18n="command.view.borderTransparent.label">투명 선</span><span class="md-shortcut">Alt+V,T</span></div>
@@ -487,7 +497,7 @@
         <button class="tb-btn" data-cmd="page:insert-field-filename" title="파일 이름 삽입" data-i18n-title="command.page.insertFieldFilename.tooltip"><span class="tb-icon-text">F</span><span class="tb-label" data-i18n="command.page.insertFieldFilename.toolbarLabel">파일명</span></button>
       </div>
       <!-- 파일 열기 (숨김) -->
-      <input type="file" id="file-input" accept=".hwp,.hwpx,.docx" style="display:none" />
+      <input type="file" id="file-input" accept=".hwp,.hwpx,.docx,.md,.txt" style="display:none" />
     </div>
 
     <!-- 서식 도구 모음 (style bar) -->

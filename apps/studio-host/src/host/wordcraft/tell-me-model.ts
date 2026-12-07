@@ -1,0 +1,146 @@
+export interface TellMeEntry {
+  id: string;
+  label: string;
+  category: string;
+  keywords: string;
+  shortcut?: string;
+}
+
+const RECENT_STORAGE_KEY = 'hop.tellMe.recentIds';
+const MAX_RECENT_IDS = 5;
+
+export const TELL_ME_SUGGESTED_IDS: readonly string[] = [
+  'tools:word-count',
+  'view:headings-panel',
+  'tools:read-aloud',
+  'format:clear-formatting',
+  'table:create',
+  'insert:image',
+  'view:dark-pages',
+  'view:focus-mode',
+  'file:export-markdown',
+  'edit:find-replace',
+];
+
+const TELL_ME_SYNONYMS: Record<string, string> = {
+  'tools:word-count': 'word count words characters stats 글자수 단어수 통계 분량 읽기 시간',
+  'view:headings-panel': 'headings outline navigation tree 목차 개요 제목 탐색',
+  'tools:read-aloud': 'read aloud tts voice speech speak 소리 내어 읽기 음성 낭독 말하기',
+  'tools:tell-me': 'tell me search command 명령 검색 찾기',
+  'format:clear-formatting': 'clear formatting reset plain 서식 지우기 초기화 보통',
+  'format:change-case': 'change case upper lower title 대소문자 대문자 소문자 제목식',
+  'format:grow-font': 'grow increase font size larger 글꼴 크게 글자 키우기',
+  'format:shrink-font': 'shrink decrease font size smaller 글꼴 작게 글자 줄이기',
+  'format:bold': 'bold strong 굵게 진하게',
+  'format:italic': 'italic slant 기울임 이탤릭',
+  'format:underline': 'underline 밑줄',
+  'format:strikethrough': 'strikethrough strike 취소선',
+  'format:subscript': 'subscript 아래 첨자',
+  'format:superscript': 'superscript 위 첨자',
+  'format:toggle-bullet': 'bullets unordered list 글머리 기호 목록',
+  'format:toggle-numbering': 'numbering ordered list 문단 번호 목록',
+  'format:align-left': 'align left 왼쪽 정렬',
+  'format:align-center': 'align center 가운데 정렬 중앙',
+  'format:align-right': 'align right 오른쪽 정렬',
+  'format:align-justify': 'justify 양쪽 정렬',
+  'table:create': 'table grid rows columns 표 만들기 삽입',
+  'insert:image': 'image photo picture 그림 사진 이미지',
+  'insert:shape': 'shape rectangle circle 도형 그리기',
+  'insert:textbox': 'text box 글상자 텍스트 상자',
+  'insert:footnote': 'footnote note 각주 주석',
+  'insert:symbols': 'symbols special character 문자표 기호',
+  'edit:find': 'find search 찾기 검색',
+  'edit:find-replace': 'replace 찾아 바꾸기 치환',
+  'edit:undo': 'undo 실행 취소 되돌리기',
+  'edit:redo': 'redo 다시 실행',
+  'page:add-after': 'add page blank slide 빈 페이지 쪽 추가',
+  'page:duplicate': 'duplicate page clone 복제',
+  'page:header-create': 'header 머리말 헤더',
+  'page:footer-create': 'footer 꼬리말 푸터',
+  'file:new-doc': 'new hwp document 새 한글 문서',
+  'file:new-docx': 'new docx word document 새 워드 문서',
+  'file:save': 'save 저장',
+  'file:save-as': 'save as 다른 이름으로 저장',
+  'file:save-as-docx': 'convert export docx 워드 저장 변환',
+  'file:save-as-hwp': 'convert export hwp 한글 저장 변환',
+  'file:export-pdf': 'pdf export 내보내기',
+  'file:export-markdown': 'markdown md export text 마크다운 내보내기 변환',
+  'file:print': 'print 인쇄 프린트',
+  'view:page-panel': 'page panel slides thumbnail 쪽 목록 패널 썸네일',
+  'view:dark-pages': 'dark pages night invert 어두운 페이지 다크 종이 야간',
+  'view:focus-mode': 'focus reading distraction free 집중 모드 전체 화면 읽기',
+  'view:zoom-fit-width': 'fit width zoom 폭 맞춤',
+  'view:zoom-fit-page': 'fit page one page zoom 쪽 맞춤 한 페이지',
+};
+
+export function keywordsForCommand(id: string, label: string, shortcut?: string): string {
+  const category = id.split(':')[0] ?? '';
+  const extra = TELL_ME_SYNONYMS[id] ?? '';
+  return [id.replace(/[:_-]/g, ' '), category, label, shortcut ?? '', extra]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function tokenizeWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[\s\-&:./()]+/)
+    .filter(Boolean);
+}
+
+/**
+ * WordCraft Android's tellMeMatches ranking algorithm:
+ * 0: label starts with query
+ * 1: label contains query
+ * 2: every query word starts some token in label + keywords
+ * 3: full query appears anywhere in keywords
+ */
+export function rankTellMeMatches(
+  query: string,
+  entries: readonly TellMeEntry[],
+): TellMeEntry[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const words = q.split(/\s+/).filter(Boolean);
+
+  const ranked: { rank: number; entry: TellMeEntry }[] = [];
+  for (const entry of entries) {
+    const label = entry.label.toLowerCase();
+    const keywords = entry.keywords.toLowerCase();
+    const tokens = tokenizeWords(`${label} ${keywords}`);
+
+    let rank: number | null = null;
+    if (label.startsWith(q)) rank = 0;
+    else if (label.includes(q)) rank = 1;
+    else if (words.every((w) => tokens.some((tok) => tok.startsWith(w)))) rank = 2;
+    else if (keywords.includes(q)) rank = 3;
+
+    if (rank !== null) ranked.push({ rank, entry });
+  }
+
+  ranked.sort((a, b) => a.rank - b.rank || a.entry.label.localeCompare(b.entry.label));
+  return ranked.map((r) => r.entry);
+}
+
+export function loadRecentTellMeIds(): string[] {
+  try {
+    const raw = globalThis.localStorage?.getItem(RECENT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string').slice(0, MAX_RECENT_IDS)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentTellMeId(id: string): string[] {
+  const next = [id, ...loadRecentTellMeIds().filter((item) => item !== id)].slice(0, MAX_RECENT_IDS);
+  try {
+    globalThis.localStorage?.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota issues.
+  }
+  return next;
+}

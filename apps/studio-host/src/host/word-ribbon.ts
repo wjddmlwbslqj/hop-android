@@ -15,6 +15,7 @@ import {
   WORD_MARGIN_PRESETS,
   WORD_PARA_LIST_COMMANDS,
   WORD_QUICK_STYLES,
+  WORD_REVIEW_COMMANDS,
   WORD_TAB_DEFS,
   WORD_VIEW_COMMANDS,
   type WordMarginPreset,
@@ -156,6 +157,13 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
     tabList.appendChild(tab);
   }
 
+  const tellMeBtn = doc.createElement('button');
+  tellMeBtn.type = 'button';
+  tellMeBtn.className = 'hop-wr-pill hop-wr-tellme-pill';
+  tellMeBtn.dataset.cmd = 'tools:tell-me';
+  tellMeBtn.textContent = `🔍 ${t('hop.wordRibbon.tellMeBtn')}`;
+  bindRibbonTap(tellMeBtn, () => dispatcher.dispatch('tools:tell-me', { anchorEl: tellMeBtn }));
+
   const quickActions = doc.createElement('div');
   quickActions.className = 'hop-wr-quick-actions';
   const saveDocxBtn = doc.createElement('button');
@@ -172,7 +180,7 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
   convertHwpBtn.textContent = t('hop.wordRibbon.saveAsHwp');
   bindRibbonTap(convertHwpBtn, () => dispatcher.dispatch('file:save-as-hwp', { anchorEl: convertHwpBtn }));
   commandButtons.push(saveDocxBtn, convertHwpBtn);
-  quickActions.append(saveDocxBtn, convertHwpBtn);
+  quickActions.append(tellMeBtn, saveDocxBtn, convertHwpBtn);
   tabStrip.append(tabList, quickActions);
 
   const body = doc.createElement('div');
@@ -382,6 +390,11 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
     makeGroup(doc, WORD_ARRANGE_COMMANDS.map((def) => makeCmdBtn(def, true))),
   );
 
+  const reviewPanel = doc.createElement('div');
+  reviewPanel.className = 'hop-wr-panel';
+  reviewPanel.dataset.ribbonPanel = 'review';
+  reviewPanel.append(makeGroup(doc, WORD_REVIEW_COMMANDS.map((def) => makeCmdBtn(def, true))));
+
   const viewPanel = doc.createElement('div');
   viewPanel.className = 'hop-wr-panel';
   viewPanel.dataset.ribbonPanel = 'view';
@@ -390,8 +403,9 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
   panels.set('home', homePanel);
   panels.set('insert', insertPanel);
   panels.set('layout', layoutPanel);
+  panels.set('review', reviewPanel);
   panels.set('view', viewPanel);
-  body.append(homePanel, insertPanel, layoutPanel, viewPanel);
+  body.append(homePanel, insertPanel, layoutPanel, reviewPanel, viewPanel);
   root.append(tabStrip, body);
   setActiveTab('home');
 

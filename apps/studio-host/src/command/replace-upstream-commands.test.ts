@@ -12,6 +12,12 @@ import {
 import { toolbarLabelsCommand } from '../host/toolbar-labels';
 import { languageCommands } from '../host/language';
 import { pagePanelCommands, pagePanelToggleCommand } from '../host/page-panel/page-commands';
+import { formatPowerupCommands } from '../host/wordcraft/format-powerups';
+import { headingsPanelCommand } from '../host/wordcraft/headings-panel';
+import { readAloudCommand } from '../host/wordcraft/read-aloud';
+import { readingModeCommands } from '../host/wordcraft/reading-modes';
+import { tellMeCommand } from '../host/wordcraft/tell-me';
+import { wordCountCommand } from '../host/wordcraft/word-count';
 import { editCommands } from './commands/edit';
 import { fileCommands } from './commands/file';
 import { assertUniqueCommandIds, replaceUpstreamCommands } from './replace-upstream-commands';
@@ -21,12 +27,19 @@ const command = (id: string): CommandDef => ({ id, label: id, execute: vi.fn() }
 const productionCommandGroups = [
   fileCommands,
   editCommands,
-  [...viewCommands, toolbarLabelsCommand, ...languageCommands, pagePanelToggleCommand],
-  formatCommands,
+  [
+    ...viewCommands,
+    toolbarLabelsCommand,
+    ...languageCommands,
+    pagePanelToggleCommand,
+    headingsPanelCommand,
+    ...readingModeCommands,
+  ],
+  [...formatCommands, ...formatPowerupCommands],
   insertCommands,
   tableCommands,
   [...pageCommands, ...pagePanelCommands],
-  toolCommands,
+  [...toolCommands, tellMeCommand, wordCountCommand, readAloudCommand],
 ] as const;
 const productionCommandIds = new Set(productionCommandGroups.flat().map(({ id }) => id));
 

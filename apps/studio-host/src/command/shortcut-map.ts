@@ -47,6 +47,16 @@ const hopShortcuts: [ShortcutDef, string][] = [
   [{ key: 'F6' }, 'format:style-dialog'],
   [{ key: 'F7' }, 'file:page-setup'],
   [{ key: 'F10', alt: true }, 'insert:symbols'],
+  // WordCraft 명령 검색 및 서식 단축키
+  [{ key: 'k', code: 'KeyK', ctrl: true }, 'tools:tell-me'],
+  [{ key: 'ㅏ', code: 'KeyK', ctrl: true }, 'tools:tell-me'],
+  [{ key: 'q', code: 'KeyQ', alt: true }, 'tools:tell-me'],
+  [{ key: 'ㅂ', code: 'KeyQ', alt: true }, 'tools:tell-me'],
+  [{ key: 'F3', shift: true }, 'format:change-case'],
+  [{ key: '>', ctrl: true, shift: true }, 'format:grow-font'],
+  [{ key: '.', code: 'Period', ctrl: true, shift: true }, 'format:grow-font'],
+  [{ key: '<', ctrl: true, shift: true }, 'format:shrink-font'],
+  [{ key: ',', code: 'Comma', ctrl: true, shift: true }, 'format:shrink-font'],
 ];
 
 const hopShortcutKeys = new Set(hopShortcuts.map(([shortcut]) => shortcutKey(shortcut)));
@@ -94,6 +104,7 @@ const NO_DOCUMENT_SHORTCUT_COMMANDS = new Set([
   'file:save',
   'file:save-as',
   'file:print',
+  'tools:tell-me',
 ]);
 
 export function matchGlobalShortcut(
