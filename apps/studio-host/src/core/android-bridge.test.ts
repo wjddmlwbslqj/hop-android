@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hydrateDesktopPlatform, resetDesktopPlatformOverride } from './platform';
 import {
   cacheContentUriSyncOnAndroid,
+  canShowAndroidTextActions,
+  hideAndroidTextActions,
+  showAndroidTextActions,
+  subscribeAndroidTextAction,
   cacheRecentDocumentAsyncOnAndroid,
   installAndroidExternalLinkInterceptor,
   openExternalUrlOnAndroid,
@@ -215,5 +219,55 @@ describe('android-bridge', () => {
     (globalThis as { window?: unknown }).window = { __HOP_ANDROID__: {} };
     expect(writeClipboardOnAndroid('plain')).toBe(false);
     expect(readClipboardOnAndroid()).toBeNull();
+  });
+
+  it('shows and hides the native text action bar through __HOP_ANDROID__', () => {
+    const showTextActions = vi.fn(() => true);
+    const hideTextActions = vi.fn(() => true);
+    (globalThis as { window?: unknown }).window = {
+      __HOP_ANDROID__: { showTextActions, hideTextActions },
+    };
+
+    expect(canShowAndroidTextActions()).toBe(true);
+    expect(showAndroidTextActions({ left: 10.4, top: 20.6, right: 30, bottom: 40 }, true)).toBe(true);
+    expect(showTextActions).toHaveBeenCalledWith('{"left":10,"top":21,"right":30,"bottom":40}', true);
+    expect(showAndroidTextActions({ left: Number.NaN, top: 0, right: 1, bottom: 1 }, false)).toBe(false);
+    expect(showTextActions).toHaveBeenCalledTimes(1);
+    expect(hideAndroidTextActions()).toBe(true);
+
+    showTextActions.mockImplementationOnce(() => {
+      throw new Error('bridge gone');
+    });
+    expect(showAndroidTextActions({ left: 0, top: 0, right: 1, bottom: 1 }, false)).toBe(false);
+
+    (globalThis as { window?: unknown }).window = { __HOP_ANDROID__: {} };
+    expect(canShowAndroidTextActions()).toBe(false);
+    expect(showAndroidTextActions({ left: 0, top: 0, right: 1, bottom: 1 }, false)).toBe(false);
+    expect(hideAndroidTextActions()).toBe(false);
+  });
+
+  it('delivers only known text actions from hop-android-text-action events', () => {
+    const listeners = new Map<string, Array<(event: Event) => void>>();
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (type: string, fn: (event: Event) => void) => {
+        listeners.set(type, [...(listeners.get(type) ?? []), fn]);
+      },
+      removeEventListener: (type: string, fn: (event: Event) => void) => {
+        listeners.set(type, (listeners.get(type) ?? []).filter((item) => item !== fn));
+      },
+    };
+    const received: string[] = [];
+    const unsubscribe = subscribeAndroidTextAction((action) => received.push(action));
+    const fire = (detail: unknown) =>
+      listeners.get('hop-android-text-action')?.forEach((fn) => fn({ detail } as unknown as Event));
+
+    fire({ action: 'copy' });
+    fire({ action: 'select-all' });
+    fire({ action: 'format-disk' });
+    fire(undefined);
+    unsubscribe();
+    fire({ action: 'paste' });
+
+    expect(received).toEqual(['copy', 'select-all']);
   });
 });

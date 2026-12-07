@@ -108,6 +108,7 @@ const catalog = {
   "hop.save.confirmPrompt": "Save changes to {name}?",
   "hop.save.currentDocument": "this document",
   "hop.save.changedWhileReading": "The file changed while it was being read. Try again.",
+  "hop.ime.surfaceLabel": "Document text input",
   "hop.window.untitled": "Document",
 } as const;
 

@@ -85,6 +85,17 @@ class MainActivity : TauriActivity() {
     assert.match(activity, /writeClipboard/);
     assert.match(activity, /readClipboardJson/);
     assert.match(activity, /\$\{hex\}\.\$\{ext\}/);
+    assert.match(activity, /fun showTextActions\(rectJson: String\?, hasSelection: Boolean\): Boolean/);
+    assert.match(activity, /fun hideTextActions\(\): Boolean/);
+    assert.match(activity, /import android\.view\.ActionMode/);
+    assert.match(activity, /import android\.graphics\.Rect/);
+    assert.match(activity, /object : ActionMode\.Callback2\(\)/);
+    assert.match(activity, /startActionMode\(callback, ActionMode\.TYPE_FLOATING\)/);
+    assert.match(activity, /override fun onGetContentRect\(mode: ActionMode, view: View, outRect: Rect\)/);
+    assert.match(activity, /android\.R\.string\.paste/);
+    assert.match(activity, /android\.R\.string\.selectAll/);
+    assert.match(activity, /hop-android-text-action/);
+    assert.match(activity, /detail: \$detailJson/);
 
     const second = patchAndroidProject(mainDir);
     assert.deepEqual(second, {
@@ -92,6 +103,46 @@ class MainActivity : TauriActivity() {
       filePathsChanged: false,
       activityChanged: false,
     });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('patchAndroidProject re-patches a MainActivity generated before the text action bar', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hop-android-repatch-'));
+  try {
+    const mainDir = join(root, 'app/src/main');
+    const javaPkgDir = join(mainDir, 'java/net/golbin/hop');
+    await mkdir(javaPkgDir, { recursive: true });
+    await mkdir(join(mainDir, 'res/xml'), { recursive: true });
+    await writeFile(
+      join(mainDir, 'AndroidManifest.xml'),
+      `<manifest><application><activity android:name=".MainActivity">
+<intent-filter><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/x-hwp" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.SEND" /></intent-filter>
+</activity></application></manifest>
+`,
+    );
+    await writeFile(
+      join(mainDir, 'res/xml/file_paths.xml'),
+      '<paths><files-path name="hop_files" path="." /><cache-path name="hop_cache" path="." /></paths>\n',
+    );
+    await writeFile(
+      join(javaPkgDir, 'MainActivity.kt'),
+      `package net.golbin.hop
+
+class MainActivity : TauriActivity() {
+  // __HOP_ANDROID__ bridge with openDocumentPicker and writeClipboard, no text actions yet.
+}
+`,
+    );
+
+    const result = patchAndroidProject(mainDir);
+    assert.deepEqual(result, { manifestChanged: false, filePathsChanged: false, activityChanged: true });
+    const activity = await readFile(join(javaPkgDir, 'MainActivity.kt'), 'utf8');
+    assert.match(activity, /fun showTextActions/);
+    assert.match(activity, /fun openDocumentPicker/);
+    assert.equal(patchAndroidProject(mainDir).activityChanged, false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -125,6 +125,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -132,6 +133,10 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
@@ -144,6 +149,11 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
+private const val TEXT_ACTION_CUT = 1
+private const val TEXT_ACTION_COPY = 2
+private const val TEXT_ACTION_PASTE = 3
+private const val TEXT_ACTION_SELECT_ALL = 4
+
 class MainActivity : TauriActivity() {
   private val pendingLock = Any()
   private val pendingIntents = mutableListOf<Pair<String, String?>>()
@@ -151,6 +161,8 @@ class MainActivity : TauriActivity() {
   private val cacheExecutor = Executors.newSingleThreadExecutor()
   @Volatile
   private var attachedWebView: WebView? = null
+  // Touched on the UI thread only.
+  private var textActionMode: ActionMode? = null
 
   private val openDocumentLauncher =
     registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -355,7 +367,103 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun parseContentRect(rectJson: String?): Rect? {
+    if (rectJson.isNullOrBlank()) return null
+    val json = try {
+      JSONObject(rectJson)
+    } catch (_: Exception) {
+      return null
+    }
+    val values = listOf("left", "top", "right", "bottom").map { json.optDouble(it, Double.NaN) }
+    if (values.any { it.isNaN() || it.isInfinite() }) return null
+    val density = resources.displayMetrics.density
+    val left = (values[0] * density).toInt()
+    val top = (values[1] * density).toInt()
+    val right = (values[2] * density).toInt().coerceAtLeast(left + 1)
+    val bottom = (values[3] * density).toInt().coerceAtLeast(top + 1)
+    // ActionMode content rects are in the originating view's coordinates; the framework
+    // offsets them by the WebView's on-screen location itself.
+    return Rect(left, top, right, bottom)
+  }
+
+  private fun dispatchTextActionToWebView(action: String) {
+    val detailJson = JSONObject().apply { put("action", action) }.toString()
+    val script = "window.dispatchEvent(new CustomEvent('hop-android-text-action', { detail: $detailJson }));"
+    runOnUiThread {
+      attachedWebView?.evaluateJavascript(script, null)
+    }
+  }
+
+  private fun hideTextActionMode() {
+    val mode = textActionMode
+    textActionMode = null
+    mode?.finish()
+  }
+
+  private fun showTextActionMode(webView: WebView, contentRect: Rect, hasSelection: Boolean) {
+    hideTextActionMode()
+    val callback = object : ActionMode.Callback2() {
+      override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+        if (hasSelection) {
+          menu.add(Menu.NONE, TEXT_ACTION_CUT, 0, android.R.string.cut)
+          menu.add(Menu.NONE, TEXT_ACTION_COPY, 1, android.R.string.copy)
+        }
+        menu.add(Menu.NONE, TEXT_ACTION_PASTE, 2, android.R.string.paste)
+        menu.add(Menu.NONE, TEXT_ACTION_SELECT_ALL, 3, android.R.string.selectAll)
+        return true
+      }
+
+      override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+
+      override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+        val action = when (item.itemId) {
+          TEXT_ACTION_CUT -> "cut"
+          TEXT_ACTION_COPY -> "copy"
+          TEXT_ACTION_PASTE -> "paste"
+          TEXT_ACTION_SELECT_ALL -> "select-all"
+          else -> return false
+        }
+        mode.finish()
+        dispatchTextActionToWebView(action)
+        return true
+      }
+
+      override fun onDestroyActionMode(mode: ActionMode) {
+        if (textActionMode === mode) {
+          textActionMode = null
+        }
+      }
+
+      override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+        outRect.set(contentRect)
+      }
+    }
+    textActionMode = webView.startActionMode(callback, ActionMode.TYPE_FLOATING)
+  }
+
   private inner class HopAndroidBridge {
+    @JavascriptInterface
+    fun showTextActions(rectJson: String?, hasSelection: Boolean): Boolean {
+      val webView = attachedWebView ?: return false
+      val contentRect = parseContentRect(rectJson) ?: return false
+      runOnUiThread {
+        try {
+          showTextActionMode(webView, contentRect, hasSelection)
+        } catch (_: Exception) {
+          textActionMode = null
+        }
+      }
+      return true
+    }
+
+    @JavascriptInterface
+    fun hideTextActions(): Boolean {
+      runOnUiThread {
+        hideTextActionMode()
+      }
+      return true
+    }
+
     @JavascriptInterface
     fun takePendingIntentsJson(): String {
       val items = synchronized(pendingLock) {
@@ -566,7 +674,8 @@ function patchMainActivity(javaRoot) {
   if (
     existing.includes(MAIN_ACTIVITY_MARKER) &&
     existing.includes('openDocumentPicker') &&
-    existing.includes('writeClipboard')
+    existing.includes('writeClipboard') &&
+    existing.includes('showTextActions')
   ) {
     return false;
   }

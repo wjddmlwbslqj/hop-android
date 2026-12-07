@@ -35,6 +35,8 @@ import { DocumentTabManager, type DocumentTabEntry } from './core/document-tabs'
 import { createRendererSession } from './host/renderer-session';
 import { mountClipboardSync } from './host/clipboard-sync';
 import { mountObjectInteractionController } from './host/object-interaction-controller';
+import { mountAndroidImeSurface, type AndroidImeController } from './host/android-ime-surface';
+import { mountAndroidTextActions } from './host/android-text-actions';
 import { beginLoadingOverlay, yieldToNextPaint } from './ui/loading-overlay';
 import { createToolbarPopup, observeStyleOverflowPortal } from './ui/toolbar-popup';
 
@@ -68,6 +70,7 @@ let toolbar: Toolbar | null = null;
 let ruler: Ruler | null = null;
 let homeScreen: HomeScreen | null = null;
 let tabManager: DocumentTabManager | null = null;
+let androidIme: AndroidImeController | null = null;
 let activeDocumentGeneration = 0;
 
 // 상태 바 요소
@@ -167,6 +170,10 @@ async function initialize(): Promise<void> {
     );
     mountClipboardSync(container, inputHandler as never, dispatcher);
     mountObjectInteractionController(container, inputHandler as never, eventBus);
+    androidIme = mountAndroidImeSurface(container, inputHandler as never, eventBus);
+    mountAndroidTextActions(container, inputHandler as never, eventBus, dispatcher, {
+      typingTarget: androidIme?.surface,
+    });
 
     enhanceCustomSelects(document);
 
@@ -292,6 +299,7 @@ async function initialize(): Promise<void> {
     if (import.meta.env.DEV) {
       (window as any).__inputHandler = inputHandler;
       (window as any).__canvasView = canvasView;
+      (window as any).__androidIme = androidIme;
     }
   } catch (error) {
     msg.textContent = t('hop.status.engineInitFailed', { error: String(error) });
@@ -431,6 +439,10 @@ function setupAndroidHandlers(container: HTMLElement): void {
 
   const focusAndroidInput = () => {
     if (!inputHandler?.isActive()) return;
+    if (androidIme) {
+      androidIme.focus();
+      return;
+    }
     const active = document.activeElement as HTMLElement | null;
     const target =
       active && (active.tagName === 'TEXTAREA' || active.isContentEditable)
@@ -444,19 +456,6 @@ function setupAndroidHandlers(container: HTMLElement): void {
       target.focus();
     }
   };
-
-  document.addEventListener(
-    'compositionend',
-    (ev) => {
-      const el = ev.target as HTMLTextAreaElement | null;
-      if (el && el.tagName === 'TEXTAREA') {
-        queueMicrotask(() => {
-          if (el.value.length > 0) el.value = '';
-        });
-      }
-    },
-    true,
-  );
 
   container.addEventListener(
     'touchend',

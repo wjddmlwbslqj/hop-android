@@ -203,12 +203,13 @@ button {
 }
 
 /* Hide Android WebView IME composition black box, focus ring, and caret flicker
-   while keeping opacity > 0 so Android soft keyboard (Gboard / Samsung Keyboard) stays active */
-#editor-area textarea,
+   while keeping opacity > 0 so Android soft keyboard (Gboard / Samsung Keyboard) stays active.
+   The Android native IME surface sizes itself to the caret and is excluded here. */
+#editor-area textarea:not(.hop-ime-surface),
 #editor-area [contenteditable="true"],
 textarea.ime-input,
 textarea[data-ime],
-body > textarea {
+body > textarea:not(.hop-ime-surface) {
   opacity: 0.01 !important;
   background: transparent !important;
   background-color: transparent !important;
@@ -235,6 +236,51 @@ body > textarea {
 body > textarea::selection {
   background: transparent !important;
   color: transparent !important;
+}
+
+/* Android native IME surface: a real textarea on the caret line that mirrors the paragraph for
+   Gboard / Samsung Keyboard. Invisible and untouchable; the canvas shows the text. */
+.hop-ime-surface {
+  position: absolute;
+  z-index: 9;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  opacity: 0.01;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: transparent;
+  text-shadow: none;
+  box-shadow: none;
+  pointer-events: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.hop-ime-surface::selection {
+  background: transparent;
+  color: transparent;
+}
+
+.hop-ime-surface::spelling-error,
+.hop-ime-surface::grammar-error {
+  text-decoration: none;
+}
+
+/* Android composition reads like a native text field: the canvas draws the composing text and
+   the overlay only underlines it, instead of upstream's black box with white text. */
+.hop-native-ime .caret-composition {
+  background: transparent !important;
+  color: transparent !important;
+  opacity: 1 !important;
+  border-bottom: 2px solid #202124;
 }
 
 #hop-loading-overlay {

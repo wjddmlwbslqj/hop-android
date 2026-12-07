@@ -111,6 +111,7 @@ const catalog = {
   "hop.save.confirmPrompt": "{name}의 변경 내용을 저장할까요?",
   "hop.save.currentDocument": "현재 문서",
   "hop.save.changedWhileReading": "파일을 읽는 중 변경되었습니다. 다시 시도하세요.",
+  "hop.ime.surfaceLabel": "문서 본문 입력",
   "hop.window.untitled": "문서",
 } as const;
 

@@ -11,6 +11,18 @@ export interface HopAndroidNativeBridge {
   printWebView?(jobName: string): boolean;
   writeClipboard?(text: string, html: string): boolean;
   readClipboardJson?(): string;
+  showTextActions?(rectJson: string, hasSelection: boolean): boolean;
+  hideTextActions?(): boolean;
+}
+
+export type AndroidTextAction = 'cut' | 'copy' | 'paste' | 'select-all';
+
+/** Content rect in WebView CSS pixels (visual-viewport scale already applied). */
+export interface AndroidContentRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 export interface AndroidOpenIntent {
@@ -29,6 +41,8 @@ type AndroidWindow = Window & {
 
 const ANDROID_OPEN_URI_EVENT = 'hop-android-open-uri';
 const ANDROID_PICKER_RESULT_EVENT = 'hop-android-picker-result';
+const ANDROID_TEXT_ACTION_EVENT = 'hop-android-text-action';
+const ANDROID_TEXT_ACTIONS = new Set<AndroidTextAction>(['cut', 'copy', 'paste', 'select-all']);
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 
 function getAndroidWindow(): AndroidWindow | null {
@@ -299,5 +313,51 @@ export function installAndroidExternalLinkInterceptor(): () => void {
     if (typeof document !== 'undefined') {
       document.removeEventListener('click', handleAnchorClick, true);
     }
+  };
+}
+
+export function canShowAndroidTextActions(): boolean {
+  return typeof getNativeBridge()?.showTextActions === 'function';
+}
+
+/** Shows the native floating Cut/Copy/Paste/Select all bar next to a content rect. */
+export function showAndroidTextActions(rect: AndroidContentRect, hasSelection: boolean): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.showTextActions) return false;
+  const values = [rect.left, rect.top, rect.right, rect.bottom];
+  if (!values.every((value) => Number.isFinite(value))) return false;
+  const [left, top, right, bottom] = values.map((value) => Math.round(value));
+  try {
+    return Boolean(bridge.showTextActions(JSON.stringify({ left, top, right, bottom }), hasSelection));
+  } catch {
+    return false;
+  }
+}
+
+export function hideAndroidTextActions(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.hideTextActions) return false;
+  try {
+    return Boolean(bridge.hideTextActions());
+  } catch {
+    return false;
+  }
+}
+
+/** Menu clicks on the native bar arrive as `hop-android-text-action` window events. */
+export function subscribeAndroidTextAction(
+  handler: (action: AndroidTextAction) => void,
+): () => void {
+  const win = getAndroidWindow();
+  if (!win || typeof win.addEventListener !== 'function') return () => {};
+  const listener = (event: Event) => {
+    const action = ((event as CustomEvent).detail as { action?: unknown } | undefined)?.action;
+    if (typeof action === 'string' && ANDROID_TEXT_ACTIONS.has(action as AndroidTextAction)) {
+      handler(action as AndroidTextAction);
+    }
+  };
+  win.addEventListener(ANDROID_TEXT_ACTION_EVENT, listener);
+  return () => {
+    win.removeEventListener?.(ANDROID_TEXT_ACTION_EVENT, listener);
   };
 }
