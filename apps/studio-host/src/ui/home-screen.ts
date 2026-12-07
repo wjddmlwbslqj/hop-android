@@ -13,6 +13,7 @@ const RECENT_DOCUMENTS_PER_PAGE = 5;
 interface HomeScreenActions {
   openFile(): void;
   createNewDocument(): void;
+  createNewDocxDocument?: () => void;
   onBeforeDocumentReplace?: () => void;
   onDocumentLoaded(payload: unknown): void;
   setMessage(message: string): void;
@@ -82,6 +83,9 @@ export class HomeScreen {
       }),
       this.createActionButton(t('hop.home.newTitle'), t('hop.home.newDescription'), () => {
         this.actions.createNewDocument();
+      }),
+      this.createActionButton(t('hop.home.newDocxTitle'), t('hop.home.newDocxDescription'), () => {
+        (this.actions.createNewDocxDocument ?? this.actions.createNewDocument)();
       }),
     );
     hero.append(title, subtitle, actions);

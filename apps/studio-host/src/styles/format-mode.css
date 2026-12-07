@@ -1,0 +1,268 @@
+/* Format-switched editor chrome: Hancom (HWP/HWPX) classic toolbars vs
+   Microsoft Word (DOCX) tabbed ribbon. Toggled via #studio-root[data-ui-mode]. */
+
+#hop-word-ribbon {
+  display: none;
+  flex-direction: column;
+  flex: 0 0 auto;
+  background: var(--ui-surface, var(--ui-bg));
+  border-bottom: 1px solid var(--ui-border-strong);
+  color: var(--ui-text);
+  font-family: var(--font-family-ui);
+  font-size: var(--font-size-sm);
+  --hop-word-accent: #185abd;
+  --hop-word-accent-soft: color-mix(in srgb, var(--hop-word-accent) 12%, transparent);
+}
+
+#studio-root[data-ui-mode="word"] #icon-toolbar,
+#studio-root[data-ui-mode="word"] #style-bar {
+  display: none !important;
+}
+
+#studio-root[data-ui-mode="word"] #hop-word-ribbon {
+  display: flex;
+}
+
+#hop-word-ribbon.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.hop-wr-tabstrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 4px 10px 0;
+  background: var(--ui-surface-muted, var(--ui-bg));
+  border-bottom: 1px solid var(--ui-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.hop-wr-tabstrip::-webkit-scrollbar {
+  display: none;
+}
+
+.hop-wr-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.hop-wr-tab {
+  appearance: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-weight: 500;
+  padding: 5px 12px 6px;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hop-wr-tab:hover {
+  color: var(--ui-text);
+  background: var(--hop-word-accent-soft);
+}
+
+.hop-wr-tab.is-active {
+  color: var(--hop-word-accent);
+  font-weight: 700;
+  border-bottom-color: var(--hop-word-accent);
+  background: var(--ui-surface, var(--ui-bg));
+}
+
+.hop-wr-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  flex: 0 0 auto;
+}
+
+.hop-wr-pill {
+  appearance: none;
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-surface, var(--ui-bg));
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hop-wr-pill.is-primary {
+  background: var(--hop-word-accent);
+  border-color: var(--hop-word-accent);
+  color: #ffffff;
+}
+
+.hop-wr-body {
+  display: flex;
+  align-items: center;
+  padding: 6px 10px;
+  min-height: 40px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.hop-wr-panel {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  width: 100%;
+}
+
+.hop-wr-panel.is-active:not([hidden]) {
+  display: flex;
+}
+
+.hop-wr-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+  border-right: 1px solid var(--ui-border);
+  flex: 0 0 auto;
+}
+
+.hop-wr-group:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.hop-wr-btn,
+.hop-wr-style-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hop-wr-btn:hover,
+.hop-wr-style-chip:hover {
+  background: var(--hop-word-accent-soft);
+}
+
+.hop-wr-btn.is-active {
+  background: var(--hop-word-accent-soft);
+  border-color: var(--hop-word-accent);
+  color: var(--hop-word-accent);
+}
+
+.hop-wr-btn.is-bold {
+  font-weight: 700;
+}
+
+.hop-wr-btn.is-italic {
+  font-style: italic;
+}
+
+.hop-wr-btn.is-underline {
+  text-decoration: underline;
+}
+
+.hop-wr-btn.is-strike {
+  text-decoration: line-through;
+}
+
+.hop-wr-btn-icon {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.hop-wr-select,
+.custom-select.hop-wr-select {
+  height: 28px;
+  min-width: 72px;
+}
+
+.custom-select.hop-wr-font-select {
+  min-width: 128px;
+}
+
+.custom-select.hop-wr-size-select,
+.custom-select.hop-wr-ls-select {
+  min-width: 62px;
+}
+
+.hop-wr-color-input {
+  width: 26px;
+  height: 26px;
+  padding: 1px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 4px;
+  background: var(--ui-surface, var(--ui-bg));
+  cursor: pointer;
+}
+
+.hop-wr-style-chip {
+  border-color: var(--ui-border);
+  background: var(--ui-surface-muted, var(--ui-bg));
+}
+
+.hop-wr-style-chip.is-h1 {
+  font-weight: 700;
+}
+
+.hop-format-badge,
+.hop-doc-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #0f766e 14%, transparent);
+  color: #0f766e;
+  flex: 0 0 auto;
+}
+
+.hop-format-badge[data-format="docx"],
+.hop-doc-tab-badge[data-format="docx"] {
+  background: color-mix(in srgb, #185abd 16%, transparent);
+  color: #185abd;
+}
+
+@media (max-width: 767px) {
+  .hop-wr-tabstrip {
+    padding: 4px 6px 0;
+  }
+
+  .hop-wr-tab {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .hop-wr-body {
+    padding: 6px;
+    min-height: 44px;
+  }
+
+  .hop-wr-btn,
+  .hop-wr-style-chip {
+    min-height: 34px;
+    padding: 0 10px;
+  }
+}

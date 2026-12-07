@@ -6,7 +6,11 @@ import {
 } from '@/core/desktop-chrome';
 import { DocumentDirtyState, EventBus, initThemeSync } from '@/upstream/core';
 import type { DocumentInfo } from '@/upstream/core';
-import { createDesktopDocument, setupDesktopEvents } from '@/core/desktop-events';
+import {
+  createDesktopDocument,
+  createDesktopDocxDocument,
+  setupDesktopEvents,
+} from '@/core/desktop-events';
 import { detectDesktopPlatform, hydrateDesktopPlatform } from '@/core/platform';
 import { CanvasView, Ruler } from '@/upstream/view';
 import {
@@ -19,7 +23,12 @@ import { Toolbar } from '@/ui/toolbar';
 import { CommandPalette, ContextMenu, MenuBar, MODAL_DIALOG_CLOSED_EVENT, initStyleToolbarOverflow } from '@/upstream/ui';
 import { hasPendingWebFonts, loadWebFonts } from '@/core/font-loader';
 import { loadStoredLocalFonts } from '@/core/local-fonts';
-import { isSupportedDocumentPath } from '@/core/document-files';
+import {
+  detectDocumentFormatFromName,
+  isSupportedDocumentPath,
+  type DocumentFormat,
+} from './core/document-files';
+import { createBlankDocxDocument, isDocxBytes } from './core/docx';
 import { loadDocumentForOpen } from './core/document-open';
 import { initToolbarLabels } from './host/toolbar-labels';
 import { initLanguageMenu } from './host/language';
@@ -40,6 +49,7 @@ import { mountAndroidImeSurface, type AndroidImeController } from './host/androi
 import { mountAndroidTextActions } from './host/android-text-actions';
 import { beginLoadingOverlay, yieldToNextPaint } from './ui/loading-overlay';
 import { createToolbarPopup, observeStyleOverflowPortal } from './ui/toolbar-popup';
+import { mountDocumentFormatMode, type DocumentFormatModeController } from './host/document-format-mode';
 
 const wasm = createBridge();
 const eventBus = new EventBus();
@@ -72,6 +82,7 @@ let ruler: Ruler | null = null;
 let homeScreen: HomeScreen | null = null;
 let tabManager: DocumentTabManager | null = null;
 let androidIme: AndroidImeController | null = null;
+let formatMode: DocumentFormatModeController | null = null;
 let activeDocumentGeneration = 0;
 
 // 상태 바 요소
@@ -118,6 +129,9 @@ async function initialize(): Promise<void> {
       },
       createNewDocument: () => {
         dispatcher.dispatch('file:new-doc');
+      },
+      createNewDocxDocument: () => {
+        dispatcher.dispatch('file:new-docx');
       },
       onBeforeDocumentReplace: () => {
         tabManager?.snapshotActiveTab();
@@ -177,6 +191,13 @@ async function initialize(): Promise<void> {
     });
 
     enhanceCustomSelects(document);
+    formatMode = mountDocumentFormatMode({
+      wasm: wasm as unknown as Parameters<typeof mountDocumentFormatMode>[0]['wasm'],
+      eventBus,
+      dispatcher,
+      getInputHandler: () => inputHandler as never,
+      getCanvasView: () => canvasView,
+    });
 
     new MenuBar(document.getElementById('menu-bar')!, eventBus, dispatcher, registry);
     installNonEditorContextMenuGuards(document);
@@ -302,6 +323,7 @@ async function initialize(): Promise<void> {
       (window as any).__inputHandler = inputHandler;
       (window as any).__canvasView = canvasView;
       (window as any).__androidIme = androidIme;
+      (window as any).__formatMode = formatMode;
     }
   } catch (error) {
     msg.textContent = t('hop.status.engineInitFailed', { error: String(error) });
@@ -355,21 +377,66 @@ function setupTabManager(): void {
         docInfo,
         t('ui.sbMessage.filePages', { p1: tab.title, p2: docInfo.pageCount }),
         tab.bytes,
+        tab.format,
       );
       if (tab.dirty) {
         documentState.markDirty('tab-restored');
       }
     },
-    createBlankTabDocument: async () => {
+    createBlankTabDocument: async (format?: DocumentFormat) => {
+      if (format === 'docx') {
+        const hasUnsaved = (wasm as DirtyAwareBridge).hasUnsavedChanges?.() ?? false;
+        if (!hasUnsaved || desktopPlatform !== 'android') {
+          const payload = await createDesktopDocxDocument(wasm);
+          if (payload) {
+            await initializeDocument(payload.docInfo, payload.message, undefined, 'docx');
+            const activeMeta = desktopBridge.getActiveDocumentMeta?.();
+            return {
+              title: activeMeta?.fileName || wasm.fileName || t('hop.window.untitledDocx'),
+              docId: activeMeta?.docId ?? null,
+              format: 'docx',
+              bytes: null,
+              docInfo: payload.docInfo,
+            };
+          }
+          if (isTauriRuntime() && desktopPlatform !== 'android') {
+            return null;
+          }
+        }
+        const title = t('hop.window.untitledDocx');
+        const docInfo = createBlankDocxDocument(
+          wasm as unknown as Parameters<typeof createBlankDocxDocument>[0],
+          title,
+        );
+        const docId = desktopPlatform === 'android' ? `android-new-${Date.now()}` : null;
+        if (desktopPlatform === 'android') {
+          desktopBridge.syncActiveTabDocument?.({
+            docId,
+            sourcePath: null,
+            format: 'docx',
+            fileName: title,
+            dirty: false,
+          });
+        }
+        await initializeDocument(
+          docInfo,
+          t('ui.sbMessage.filePages', { p1: title, p2: docInfo.pageCount }),
+          undefined,
+          'docx',
+        );
+        return { title, docId, format: 'docx', bytes: null, docInfo };
+      }
+
       const hasUnsaved = (wasm as DirtyAwareBridge).hasUnsavedChanges?.() ?? false;
       if (!hasUnsaved || desktopPlatform !== 'android') {
         const payload = await createDesktopDocument(wasm);
         if (payload) {
-          await initializeDocument(payload.docInfo, payload.message);
+          await initializeDocument(payload.docInfo, payload.message, undefined, 'hwp');
           const activeMeta = desktopBridge.getActiveDocumentMeta?.();
           return {
             title: activeMeta?.fileName || wasm.fileName || t('hop.window.untitled'),
             docId: activeMeta?.docId ?? null,
+            format: 'hwp',
             bytes: null,
             docInfo: payload.docInfo,
           };
@@ -390,8 +457,13 @@ function setupTabManager(): void {
           dirty: false,
         });
       }
-      await initializeDocument(docInfo, t('ui.sbMessage.newDocPages', { p1: docInfo.pageCount }));
-      return { title, docId, bytes: null, docInfo };
+      await initializeDocument(
+        docInfo,
+        t('ui.sbMessage.newDocPages', { p1: docInfo.pageCount }),
+        undefined,
+        'hwp',
+      );
+      return { title, docId, format: 'hwp', bytes: null, docInfo };
     },
     openFileInNewTab: async () => {
       dispatcher.dispatch('file:open');
@@ -399,6 +471,8 @@ function setupTabManager(): void {
     onAllTabsClosed: async () => {
       inputHandler?.deactivate();
       toolbar?.setEnabled(false);
+      formatMode?.setEnabled(false);
+      formatMode?.setFormat('hwp');
       documentState.markClean('tabs-closed');
       desktopBridge.clearActiveTabDocument?.();
       void homeScreen?.refresh(false);
@@ -423,14 +497,23 @@ function setupTabManager(): void {
     }
   });
   eventBus.on('desktop-document-saved', (payload) => {
-    const saved = payload as { docId?: string; sourcePath?: string | null } | undefined;
+    const saved = payload as {
+      docId?: string;
+      sourcePath?: string | null;
+      format?: DocumentFormat;
+    } | undefined;
     const activeMeta = desktopBridge.getActiveDocumentMeta?.();
+    const nextFormat = saved?.format ?? activeMeta?.format;
     tabManager?.syncActiveMetadata({
       dirty: false,
       title: activeMeta?.fileName || wasm.fileName,
+      ...(nextFormat ? { format: nextFormat } : {}),
       ...(saved?.docId ? { docId: saved.docId } : {}),
       ...(saved?.sourcePath !== undefined ? { sourcePath: saved.sourcePath } : {}),
     });
+    if (nextFormat) {
+      formatMode?.setFormat(nextFormat);
+    }
   });
 }
 
@@ -466,7 +549,7 @@ function setupAndroidHandlers(container: HTMLElement): void {
       const target = ev.target as HTMLElement | null;
       if (
         target?.closest(
-          '#menu-bar, #icon-toolbar, #style-bar, #status-bar, #hop-doc-tabs, button, input, select',
+          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #status-bar, #hop-doc-tabs, button, input, select',
         )
       ) {
         return;
@@ -732,10 +815,21 @@ function setupEventListeners(): void {
   });
 }
 
+function resolveActiveFormat(explicitFormat?: DocumentFormat): DocumentFormat {
+  if (explicitFormat) return explicitFormat;
+  const activeMeta = (wasm as Partial<DesktopBridgeApi>).getActiveDocumentMeta?.();
+  if (activeMeta?.docId && activeMeta.format) return activeMeta.format;
+  const source = wasm.getSourceFormat();
+  if (source === 'docx') return 'docx';
+  if (source === 'hwpx') return 'hwpx';
+  return detectDocumentFormatFromName(activeMeta?.fileName || wasm.fileName || '');
+}
+
 async function initializeDocument(
   docInfo: DocumentInfo,
   displayName: string,
   sourceBytes?: Uint8Array | null,
+  explicitFormat?: DocumentFormat,
 ): Promise<void> {
   const generation = ++activeDocumentGeneration;
   const msg = sbMessage();
@@ -754,6 +848,10 @@ async function initializeDocument(
     } else if (needsDocFonts) {
       deferredFontLoad = loadWebFonts([...docFonts]);
     }
+    const inferredFormat: DocumentFormat | undefined =
+      explicitFormat ?? (sourceBytes && (await isDocxBytes(sourceBytes)) ? 'docx' : undefined);
+    const activeFormat = resolveActiveFormat(inferredFormat);
+    formatMode?.setFormat(activeFormat);
     msg.textContent = displayName;
     totalSections = docInfo.sectionCount ?? 1;
     sbSection().textContent = t('ui.sbSection.text', { p1: 1, p2: totalSections });
@@ -766,6 +864,8 @@ async function initializeDocument(
     toolbar?.setEnabled(true);
     toolbar?.initFontDropdown(docInfo.fontsUsed);
     toolbar?.initStyleDropdown();
+    formatMode?.setEnabled(true);
+    formatMode?.syncFonts(docInfo.fontsUsed);
     inputHandler?.activateWithCaretPosition();
 
     documentState.markClean('document-initialized');
@@ -775,7 +875,7 @@ async function initializeDocument(
         docId: activeMeta?.docId ?? null,
         title: activeMeta?.fileName || wasm.fileName || displayName,
         sourcePath: activeMeta?.sourcePath ?? null,
-        format: activeMeta?.format ?? (wasm.getSourceFormat() === 'hwpx' ? 'hwpx' : 'hwp'),
+        format: activeMeta?.format ?? activeFormat,
         dirty: false,
         bytes: sourceBytes ?? null,
         docInfo,
@@ -821,11 +921,15 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
       msg.textContent = previousMessage;
       return;
     }
+    const fileFormat: DocumentFormat = (await isDocxBytes(data))
+      ? 'docx'
+      : detectDocumentFormatFromName(file.name);
     const elapsed = performance.now() - startTime;
     await initializeDocument(
       docInfo,
       t('ui.sbMessage.filePagesTimed', { p1: file.name, p2: docInfo.pageCount, p3: elapsed.toFixed(1) }),
       data,
+      fileFormat,
     );
   } catch (error) {
     const errMsg = t('hop.status.fileLoadFailed', { error: String(error) });
@@ -847,13 +951,18 @@ async function createNewDocument(): Promise<void> {
     msg.textContent = t('hop.status.creatingDocument');
     const payload = await createDesktopDocument(wasm);
     if (payload) {
-      await initializeDocument(payload.docInfo, payload.message);
+      await initializeDocument(payload.docInfo, payload.message, undefined, 'hwp');
       return;
     }
     if (isTauriRuntime() || !await canReplaceCurrentDocument()) return;
 
     const docInfo = wasm.createNewDocument();
-    await initializeDocument(docInfo, t('ui.sbMessage.newDocPages', { p1: docInfo.pageCount }));
+    await initializeDocument(
+      docInfo,
+      t('ui.sbMessage.newDocPages', { p1: docInfo.pageCount }),
+      undefined,
+      'hwp',
+    );
   } catch (error) {
     msg.textContent = t('hop.status.createDocumentFailed', { error: String(error) });
     console.error('[main] 새 문서 생성 실패:', error);
@@ -862,8 +971,48 @@ async function createNewDocument(): Promise<void> {
   }
 }
 
+async function createNewDocxDocument(): Promise<void> {
+  if (documentReplacementPending) return;
+  documentReplacementPending = true;
+  const msg = sbMessage();
+  try {
+    tabManager?.snapshotActiveTab();
+    msg.textContent = t('hop.status.creatingDocument');
+    const payload = await createDesktopDocxDocument(wasm);
+    if (payload) {
+      await initializeDocument(payload.docInfo, payload.message, undefined, 'docx');
+      return;
+    }
+    if (isTauriRuntime() || !await canReplaceCurrentDocument()) return;
+
+    const title = t('hop.window.untitledDocx');
+    const docInfo = createBlankDocxDocument(
+      wasm as unknown as Parameters<typeof createBlankDocxDocument>[0],
+      title,
+    );
+    await initializeDocument(
+      docInfo,
+      t('ui.sbMessage.filePages', { p1: title, p2: docInfo.pageCount }),
+      undefined,
+      'docx',
+    );
+  } catch (error) {
+    msg.textContent = t('hop.status.createDocumentFailed', { error: String(error) });
+    console.error('[main] 새 DOCX 문서 생성 실패:', error);
+  } finally {
+    documentReplacementPending = false;
+  }
+}
+
 // 커맨드에서 새 문서 생성 호출
 eventBus.on('create-new-document', () => { createNewDocument(); });
+eventBus.on('create-new-docx-document', () => { void createNewDocxDocument(); });
+eventBus.on('open-document-bytes', (payload) => {
+  const item = payload as { bytes?: Uint8Array; fileName?: string } | undefined;
+  if (!item?.bytes || !item.fileName) return;
+  const file = new File([new Uint8Array(item.bytes)], item.fileName);
+  void loadFile(file);
+});
 eventBus.on('desktop-document-loaded', (payload) => {
   const p = payload as DesktopLoadPayload;
   initializeDocument(p.docInfo, p.message, p.sourceBytes);

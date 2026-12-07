@@ -29,6 +29,7 @@
 @import './styles/toolbar-labels.css';
 @import './styles/color-picker.css';
 @import './styles/page-panel.css';
+@import './styles/format-mode.css';
 
 /* ==========================================================================
    Android WebView Input, IME & Touch Optimization
@@ -47,6 +48,7 @@ body {
 #menu-bar,
 #icon-toolbar,
 #style-bar,
+#hop-word-ribbon,
 #status-bar,
 #hop-doc-tabs,
 button {
