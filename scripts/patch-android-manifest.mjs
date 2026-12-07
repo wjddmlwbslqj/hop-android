@@ -121,6 +121,8 @@ function buildMainActivitySource(packageDeclaration) {
   return `${packageDeclaration}
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -497,6 +499,51 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun writeClipboard(text: String?, html: String?): Boolean {
+      return try {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        val safeText = text ?: ""
+        val safeHtml = html ?: ""
+        val clip = if (safeHtml.isNotBlank()) {
+          ClipData.newHtmlText("HOP", safeText, safeHtml)
+        } else {
+          ClipData.newPlainText("HOP", safeText)
+        }
+        clipboard.setPrimaryClip(clip)
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    @JavascriptInterface
+    fun readClipboardJson(): String {
+      return try {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = clipboard?.primaryClip
+        if (clip == null || clip.itemCount <= 0) {
+          JSONObject().apply {
+            put("text", "")
+            put("html", "")
+          }.toString()
+        } else {
+          val item = clip.getItemAt(0)
+          val text = item.coerceToText(this@MainActivity)?.toString() ?: ""
+          val html = item.htmlText ?: ""
+          JSONObject().apply {
+            put("text", text)
+            put("html", html)
+          }.toString()
+        }
+      } catch (_: Exception) {
+        JSONObject().apply {
+          put("text", "")
+          put("html", "")
+        }.toString()
+      }
+    }
+
+    @JavascriptInterface
     fun printWebView(jobName: String): Boolean {
       val webView = attachedWebView ?: return false
       val safeJobName = jobName.trim().ifEmpty { "HOP" }
@@ -516,7 +563,11 @@ function patchMainActivity(javaRoot) {
   const activityPath = findMainActivityPath(javaRoot);
   if (!activityPath) return false;
   const existing = readFileSync(activityPath, 'utf8');
-  if (existing.includes(MAIN_ACTIVITY_MARKER) && existing.includes('openDocumentPicker')) {
+  if (
+    existing.includes(MAIN_ACTIVITY_MARKER) &&
+    existing.includes('openDocumentPicker') &&
+    existing.includes('writeClipboard')
+  ) {
     return false;
   }
 

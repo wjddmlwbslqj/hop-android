@@ -67,6 +67,36 @@ button {
   display: block;
 }
 
+#icon-toolbar {
+  position: relative;
+  z-index: 50;
+}
+
+#style-bar {
+  position: relative;
+  z-index: 40;
+}
+
+.sb-dropdown-menu.hop-portal-open,
+.tb-split-menu.hop-portal-open {
+  display: block;
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 12000;
+}
+
+.sb-overflow-panel.hop-portal-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 12000;
+}
+
 #hop-doc-tabs {
   display: flex;
   align-items: center;

@@ -11,6 +11,10 @@ vi.mock('@/upstream/commands', () => ({
   insertCommands: [
     { id: 'insert:image', label: '사진', shortcutLabel: 'Ctrl+K, I', execute: upstreamImageExecute },
     { id: 'insert:symbols', label: '문자표', shortcutLabel: 'Alt+F10', execute: upstreamSymbolsExecute },
+    { id: 'insert:arrange-front', label: '맨 앞으로', execute: vi.fn() },
+    { id: 'insert:arrange-forward', label: '앞으로', execute: vi.fn() },
+    { id: 'insert:arrange-backward', label: '뒤로', execute: vi.fn() },
+    { id: 'insert:arrange-back', label: '맨 뒤로', execute: vi.fn() },
   ],
 }));
 
@@ -243,6 +247,152 @@ describe('insert command overrides', () => {
       message: expect.stringContaining('decode failed'),
       durationMs: 6000,
     });
+  });
+
+  it('inserts staggered floating images on Android via WASM snapshot and selects the inserted image', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const prepared = {
+      data: new Uint8Array([1, 2, 3]),
+      ext: 'png',
+      width: 400,
+      height: 200,
+      fileName: 'float.png',
+      wasOptimized: false,
+    };
+    optimizeImageMock.mockResolvedValue(prepared);
+
+    const existingImages: Array<{ type: string }> = [];
+    const docSentinel = { id: 'wasm-doc' };
+    const insertPictureSpy = vi.fn();
+    const setPicturePropertiesSpy = vi.fn();
+    const wasm = {
+      doc: docSentinel,
+      insertPicture(...args: unknown[]) {
+        expect((this as { doc?: unknown }).doc).toBe(docSentinel);
+        insertPictureSpy(...args);
+        const idx = existingImages.length;
+        existingImages.push({ type: 'image' });
+        return { ok: true, paraIdx: 0, controlIdx: idx, logicalOffset: idx + 1 };
+      },
+      setPictureProperties(...args: unknown[]) {
+        expect((this as { doc?: unknown }).doc).toBe(docSentinel);
+        setPicturePropertiesSpy(...args);
+      },
+      getPageDef: () => ({ width: 59528, height: 84188, marginLeft: 8504, marginRight: 8504, marginTop: 8504, marginBottom: 8504 }),
+      getPageControlLayout: () => ({ controls: existingImages }),
+    };
+    const insertPicture = insertPictureSpy;
+    const setPictureProperties = setPicturePropertiesSpy;
+
+    const enterPictureObjectSelectionDirect = vi.fn();
+    const renderPictureObjectSelection = vi.fn();
+    const inputHandler = {
+      enterImagePlacementMode: vi.fn(),
+      renderPictureObjectSelection,
+      cursor: {
+        getPosition: () => ({ sectionIndex: 0, paragraphIndex: 0, charOffset: 0 }),
+        getRect: () => ({ pageIndex: 0 }),
+        enterPictureObjectSelectionDirect,
+      },
+      executeOperation: vi.fn((desc: { operation: (w: unknown) => void }) => desc.operation(wasm)),
+    };
+    const services = { ...createServices(inputHandler), wasm };
+
+    await findCommand('insert:image').execute(services as never);
+    fakeInput.files = [new File([new Uint8Array([1])], 'first.png', { type: 'image/png' })];
+    await fakeInput.onchange?.();
+
+    await findCommand('insert:image').execute(services as never);
+    fakeInput.files = [new File([new Uint8Array([2])], 'second.png', { type: 'image/png' })];
+    await fakeInput.onchange?.();
+
+    expect(insertPicture).toHaveBeenCalledTimes(2);
+    expect(setPictureProperties).toHaveBeenNthCalledWith(
+      1,
+      0,
+      0,
+      0,
+      expect.objectContaining({
+        treatAsChar: false,
+        vertRelTo: 'Paper',
+        horzRelTo: 'Paper',
+        vertAlign: 'Top',
+        horzAlign: 'Left',
+        textWrap: 'Square',
+        allowOverlap: true,
+        horzOffset: 8504 + 1500,
+        vertOffset: 8504 + 1500,
+      }),
+    );
+    expect(setPictureProperties).toHaveBeenNthCalledWith(
+      2,
+      0,
+      0,
+      1,
+      expect.objectContaining({
+        horzOffset: 8504 + 1500 + 2100,
+        vertOffset: 8504 + 1500 + 2100,
+      }),
+    );
+    expect(enterPictureObjectSelectionDirect).toHaveBeenLastCalledWith(
+      0, 0, 1, 'image', undefined, undefined, undefined, undefined, undefined, undefined, false, 0,
+    );
+    expect(renderPictureObjectSelection).toHaveBeenCalledTimes(2);
+  });
+
+  it('executes insert:arrange-* across both picture/shape and table selections', () => {
+    const arrangeFront = findCommand('insert:arrange-front');
+    const arrangeBack = findCommand('insert:arrange-back');
+    expect(arrangeFront.canExecute?.({ hasDocument: true, isFormMode: false, inPictureObjectSelection: false, inTableObjectSelection: true } as never)).toBe(true);
+    expect(arrangeFront.canExecute?.({ hasDocument: true, isFormMode: true, inPictureObjectSelection: true, inTableObjectSelection: false } as never)).toBe(false);
+
+    const setControlZOrderAt = vi.fn((..._args: unknown[]) => JSON.stringify({ ok: true, moved: true }));
+    const setPictureProperties = vi.fn();
+    let order = 1;
+    const wasm = {
+      pageCount: 1,
+      getParagraphCount: () => 1,
+      getPageControlLayout: () => ({
+        controls: [
+          { type: 'image', secIdx: 0, paraIdx: 0, controlIdx: 0, plane: 2, zOrder: order, stableIndex: [0, 0, 0] },
+          { type: 'shape', secIdx: 0, paraIdx: 0, controlIdx: 1, plane: 2, zOrder: 2, stableIndex: [0, 0, 1] },
+        ],
+      }),
+      setPictureProperties,
+      doc: {
+        setControlZOrderAt: vi.fn((...args: unknown[]) => {
+          order = 5;
+          return setControlZOrderAt(...args);
+        }),
+      },
+    };
+    const renderPictureObjectSelection = vi.fn();
+    const ih = {
+      getSelectedPictureRef: () => ({ sec: 0, ppi: 0, ci: 0, type: 'image', pageIndex: 0 }),
+      renderPictureObjectSelection,
+      cursor: {
+        getPosition: () => ({ sectionIndex: 0, paragraphIndex: 0, charOffset: 0 }),
+        enterPictureObjectSelectionDirect: vi.fn(),
+      },
+      executeOperation: vi.fn((desc: { operation: (w: unknown) => void }) => desc.operation(wasm)),
+    };
+
+    arrangeFront.execute({ ...createServices(ih), wasm } as never);
+    expect(setControlZOrderAt).toHaveBeenCalledWith(0, 0, 'front');
+    expect(renderPictureObjectSelection).toHaveBeenCalledOnce();
+
+    const renderTableObjectSelection = vi.fn();
+    const tableIh = {
+      renderTableObjectSelection,
+      cursor: {
+        getPosition: () => ({ sectionIndex: 0, paragraphIndex: 0, charOffset: 0 }),
+        isInTableObjectSelection: () => true,
+        getSelectedTableRef: () => ({ sec: 0, ppi: 0, ci: 2 }),
+      },
+      executeOperation: vi.fn((desc: { operation: (w: unknown) => void }) => desc.operation(wasm)),
+    };
+    arrangeBack.execute({ ...createServices(tableIh), wasm } as never);
+    expect(renderTableObjectSelection).toHaveBeenCalledOnce();
   });
 });
 

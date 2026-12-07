@@ -82,6 +82,8 @@ class MainActivity : TauriActivity() {
     assert.match(activity, /openExternalUrl/);
     assert.match(activity, /shareBase64File/);
     assert.match(activity, /printWebView/);
+    assert.match(activity, /writeClipboard/);
+    assert.match(activity, /readClipboardJson/);
     assert.match(activity, /\$\{hex\}\.\$\{ext\}/);
 
     const second = patchAndroidProject(mainDir);

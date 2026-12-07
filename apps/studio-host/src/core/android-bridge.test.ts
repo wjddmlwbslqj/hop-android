@@ -7,9 +7,11 @@ import {
   openExternalUrlOnAndroid,
   pickDocumentOnAndroid,
   printWebViewOnAndroid,
+  readClipboardOnAndroid,
   resolveAndroidDisplayName,
   subscribeAndroidOpenIntent,
   takePendingAndroidOpenIntents,
+  writeClipboardOnAndroid,
 } from './android-bridge';
 
 describe('android-bridge', () => {
@@ -194,5 +196,24 @@ describe('android-bridge', () => {
     (globalThis as { window?: unknown }).window = { __HOP_ANDROID__: {} };
     expect(cacheRecentDocumentAsyncOnAndroid('content://docs/1', 'a.hwp')).toBeNull();
     expect(cacheContentUriSyncOnAndroid('content://docs/2', 'b.hwpx')).toBeNull();
+  });
+
+  it('writes and reads clipboard text and html through __HOP_ANDROID__', () => {
+    const writeClipboard = vi.fn(() => true);
+    const readClipboardJson = vi.fn(() => JSON.stringify({ text: '안녕', html: '<p>안녕</p>' }));
+    (globalThis as { window?: unknown }).window = {
+      __HOP_ANDROID__: { writeClipboard, readClipboardJson },
+    };
+
+    expect(writeClipboardOnAndroid('안녕', '<p>안녕</p>')).toBe(true);
+    expect(writeClipboard).toHaveBeenCalledWith('안녕', '<p>안녕</p>');
+    expect(readClipboardOnAndroid()).toEqual({ text: '안녕', html: '<p>안녕</p>' });
+
+    readClipboardJson.mockImplementationOnce(() => '{bad-json');
+    expect(readClipboardOnAndroid()).toBeNull();
+
+    (globalThis as { window?: unknown }).window = { __HOP_ANDROID__: {} };
+    expect(writeClipboardOnAndroid('plain')).toBe(false);
+    expect(readClipboardOnAndroid()).toBeNull();
   });
 });

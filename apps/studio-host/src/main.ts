@@ -33,7 +33,10 @@ import { createCommandRuntime } from './host/command-runtime';
 import { installAndroidExternalLinkInterceptor } from './core/android-bridge';
 import { DocumentTabManager, type DocumentTabEntry } from './core/document-tabs';
 import { createRendererSession } from './host/renderer-session';
+import { mountClipboardSync } from './host/clipboard-sync';
+import { mountObjectInteractionController } from './host/object-interaction-controller';
 import { beginLoadingOverlay, yieldToNextPaint } from './ui/loading-overlay';
+import { createToolbarPopup, observeStyleOverflowPortal } from './ui/toolbar-popup';
 
 const wasm = createBridge();
 const eventBus = new EventBus();
@@ -143,6 +146,7 @@ async function initialize(): Promise<void> {
 
     toolbar = new Toolbar(document.getElementById('style-bar')!, wasm, eventBus, dispatcher);
     initStyleToolbarOverflow(document.getElementById('style-bar'));
+    observeStyleOverflowPortal(document);
     toolbar.setEnabled(false);
 
     // InputHandler에 커맨드 디스패처 및 컨텍스트 메뉴 주입
@@ -161,6 +165,8 @@ async function initialize(): Promise<void> {
     inputHandler.setPictureObjectRenderer(
       new TableObjectRenderer(container, canvasView.getVirtualScroll(), true),
     );
+    mountClipboardSync(container, inputHandler as never, dispatcher);
+    mountObjectInteractionController(container, inputHandler as never, eventBus);
 
     enhanceCustomSelects(document);
 
@@ -188,18 +194,24 @@ async function initialize(): Promise<void> {
       });
     });
 
-    // 스플릿 버튼 드롭다운 메뉴 (마우스 + 터치 클릭 지원)
-    document.querySelectorAll('.tb-split').forEach(split => {
-      const arrow = split.querySelector('.tb-split-arrow');
+    document.querySelectorAll('.tb-split').forEach((split) => {
+      const splitEl = split as HTMLElement;
+      const arrow = splitEl.querySelector('.tb-split-arrow') as HTMLButtonElement | null;
+      const menu = splitEl.querySelector('.tb-split-menu') as HTMLElement | null;
+      const popup = arrow && menu ? createToolbarPopup(splitEl, arrow, menu) : null;
       if (arrow) {
         let handledArrowMouse = false;
         const toggleArrow = (e: Event) => {
           e.preventDefault();
           e.stopPropagation();
-          document.querySelectorAll('.tb-split.open').forEach(s => {
-            if (s !== split) s.classList.remove('open');
-          });
-          split.classList.toggle('open');
+          if (popup) {
+            popup.toggle();
+          } else {
+            document.querySelectorAll('.tb-split.open').forEach((s) => {
+              if (s !== splitEl) s.classList.remove('open');
+            });
+            splitEl.classList.toggle('open');
+          }
         };
         arrow.addEventListener('mousedown', (e) => {
           handledArrowMouse = true;
@@ -214,11 +226,15 @@ async function initialize(): Promise<void> {
           toggleArrow(e);
         });
       }
-      split.querySelectorAll('.tb-split-item[data-cmd]').forEach(item => {
+      splitEl.querySelectorAll('.tb-split-item[data-cmd]').forEach((item) => {
         let handledItemMouse = false;
         const runItem = (e: Event) => {
           e.preventDefault();
-          split.classList.remove('open');
+          if (popup) {
+            popup.close();
+          } else {
+            splitEl.classList.remove('open');
+          }
           const cmd = (item as HTMLElement).dataset.cmd;
           if (cmd) dispatcher.dispatch(cmd, { anchorEl: item as HTMLElement });
         };
@@ -238,7 +254,7 @@ async function initialize(): Promise<void> {
     });
     document.addEventListener('mousedown', (event) => {
       const target = event.target as HTMLElement | null;
-      if (!target?.closest('.tb-split')) {
+      if (!target?.closest('.tb-split') && !target?.closest('.tb-split-menu')) {
         document.querySelectorAll('.tb-split.open').forEach((s) => s.classList.remove('open'));
       }
       if (!target?.closest('#menu-bar .md-sub')) {

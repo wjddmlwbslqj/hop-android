@@ -9,6 +9,8 @@ export interface HopAndroidNativeBridge {
   openExternalUrl?(url: string, chooseApp: boolean): boolean;
   shareBase64File?(base64Data: string, fileName: string, mimeType: string, mode: 'view' | 'share'): boolean;
   printWebView?(jobName: string): boolean;
+  writeClipboard?(text: string, html: string): boolean;
+  readClipboardJson?(): string;
 }
 
 export interface AndroidOpenIntent {
@@ -195,6 +197,37 @@ export function printWebViewOnAndroid(jobName: string): boolean {
     return Boolean(bridge.printWebView(jobName));
   } catch {
     return false;
+  }
+}
+
+export interface AndroidClipboardPayload {
+  text: string;
+  html: string;
+}
+
+export function writeClipboardOnAndroid(text: string, html = ''): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.writeClipboard) return false;
+  try {
+    return Boolean(bridge.writeClipboard(text, html));
+  } catch {
+    return false;
+  }
+}
+
+export function readClipboardOnAndroid(): AndroidClipboardPayload | null {
+  const bridge = getNativeBridge();
+  if (!bridge?.readClipboardJson) return null;
+  try {
+    const raw = bridge.readClipboardJson();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AndroidClipboardPayload>;
+    return {
+      text: typeof parsed.text === 'string' ? parsed.text : '',
+      html: typeof parsed.html === 'string' ? parsed.html : '',
+    };
+  } catch {
+    return null;
   }
 }
 

@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { prepareRhwpInternalClipboardHtml, writeTextHtmlToClipboard } = vi.hoisted(() => ({
+const {
+  prepareRhwpInternalClipboardHtml,
+  writeTextHtmlToClipboard,
+  readClipboardData,
+  pasteDataWithUpstreamHandler,
+} = vi.hoisted(() => ({
   writeTextHtmlToClipboard: vi.fn(),
   prepareRhwpInternalClipboardHtml: vi.fn((_handler, html: string) => `marked:${html}`),
+  readClipboardData: vi.fn(),
+  pasteDataWithUpstreamHandler: vi.fn(() => true),
 }));
 
 vi.mock('@/upstream/commands', () => ({
@@ -17,6 +24,8 @@ vi.mock('@/upstream/commands', () => ({
 vi.mock('@/upstream/clipboard', () => ({
   prepareRhwpInternalClipboardHtml,
   writeTextHtmlToClipboard,
+  readClipboardData,
+  pasteDataWithUpstreamHandler,
 }));
 
 import { editCommands } from './edit';
@@ -214,5 +223,147 @@ describe('edit command overrides', () => {
 
   it('keeps unrelated upstream edit commands available', () => {
     expect(editCommands.some((item) => item.id === 'edit:find')).toBe(true);
+  });
+
+  it('allows copy and cut during table cell block selection', () => {
+    const copyCmd = command('edit:copy');
+    const cutCmd = command('edit:cut');
+    const ctx = {
+      hasDocument: true,
+      isFormMode: false,
+      hasSelection: false,
+      inCellSelectionMode: true,
+      inPictureObjectSelection: false,
+      inTableObjectSelection: false,
+    };
+    expect(copyCmd?.canExecute?.(ctx as never)).toBe(true);
+    expect(cutCmd?.canExecute?.(ctx as never)).toBe(true);
+    expect(cutCmd?.canExecute?.({ ...ctx, isFormMode: true } as never)).toBe(false);
+  });
+
+  it('uses copySelectionInCellByPath for nested cell selections', async () => {
+    writeTextHtmlToClipboard.mockResolvedValue(undefined);
+    const cellPath = [
+      { controlIndex: 0, cellIndex: 1, cellParaIndex: 0 },
+      { controlIndex: 2, cellIndex: 0, cellParaIndex: 1 },
+    ];
+    const copySelectionInCellByPath = vi.fn();
+    const exportSelectionInCellHtmlByPath = vi.fn(() => '<span>nested</span>');
+    const services = {
+      getContext: () => ({ inPictureObjectSelection: false, inTableObjectSelection: false }),
+      getInputHandler: () => ({
+        getSelection: () => ({
+          start: { sectionIndex: 0, paragraphIndex: 3, parentParaIndex: 3, charOffset: 0, cellPath },
+          end: { sectionIndex: 0, paragraphIndex: 3, parentParaIndex: 3, charOffset: 4, cellPath },
+        }),
+      }),
+      wasm: {
+        copySelectionInCellByPath,
+        exportSelectionInCellHtmlByPath,
+        getClipboardText: () => 'nested',
+      },
+    };
+
+    command('edit:copy')?.execute(services as never);
+    await flushClipboardAction();
+
+    expect(copySelectionInCellByPath).toHaveBeenCalledWith(0, 3, JSON.stringify(cellPath), 1, 0, 1, 4);
+    expect(writeTextHtmlToClipboard).toHaveBeenCalledWith('nested', 'marked:<span>nested</span>');
+  });
+
+  it('copies multi-cell table block as TSV + HTML and deletes on cut after write succeeds', async () => {
+    writeTextHtmlToClipboard.mockResolvedValue(undefined);
+    const performDelete = vi.fn();
+    const copyControl = vi.fn(() => '{"ok":true}');
+    const inputHandler = {
+      rhwpClipboardToken: 'old-token',
+      performDelete,
+      cursor: {
+        isInCellSelectionMode: () => true,
+        getSelectedCellRange: () => ({ startRow: 0, startCol: 0, endRow: 0, endCol: 1 }),
+        getCellTableContext: () => ({ sec: 0, ppi: 2, ci: 0 }),
+        getExcludedCells: () => new Set<string>(),
+      },
+    };
+    const services = {
+      getContext: () => ({ inCellSelectionMode: true, inPictureObjectSelection: false, inTableObjectSelection: false }),
+      getInputHandler: () => inputHandler,
+      wasm: {
+        getTableCellBboxes: () => [
+          { cellIdx: 0, row: 0, col: 0 },
+          { cellIdx: 1, row: 0, col: 1 },
+          { cellIdx: 2, row: 1, col: 0 },
+        ],
+        getCellParagraphCount: () => 1,
+        getCellParagraphLength: (_s: number, _p: number, _c: number, cellIdx: number) => (cellIdx === 0 ? 1 : 2),
+        getTextInCell: (_s: number, _p: number, _c: number, cellIdx: number) => (cellIdx === 0 ? 'A' : 'B1'),
+        copyControl,
+      },
+    };
+
+    command('edit:cut')?.execute(services as never);
+    await flushClipboardAction();
+
+    expect(copyControl).not.toHaveBeenCalled();
+    expect(inputHandler.rhwpClipboardToken).toBeNull();
+    expect(writeTextHtmlToClipboard).toHaveBeenCalledWith(
+      'A\tB1',
+      '<table><tbody><tr><td>A</td><td>B1</td></tr></tbody></table>',
+    );
+    expect(performDelete).toHaveBeenCalledOnce();
+  });
+
+  it('copies whole-table object selection via copyControl and header/footer selections', async () => {
+    writeTextHtmlToClipboard.mockResolvedValue(undefined);
+    const copyControl = vi.fn(() => '{"ok":true}');
+    const exportControlHtml = vi.fn(() => '<table><tr><td>T</td></tr></table>');
+    command('edit:copy')?.execute({
+      getContext: () => ({ inPictureObjectSelection: false, inTableObjectSelection: true }),
+      getInputHandler: () => ({
+        cursor: {
+          getSelectedTableRef: () => ({ sec: 0, ppi: 1, ci: 2 }),
+        },
+      }),
+      wasm: {
+        copyControl,
+        exportControlHtml,
+        getClipboardText: () => 'T',
+      },
+    } as never);
+    await flushClipboardAction();
+
+    expect(copyControl).toHaveBeenCalledWith(0, 1, 2, '');
+    expect(writeTextHtmlToClipboard).toHaveBeenCalledWith('T', 'marked:<table><tr><td>T</td></tr></table>');
+
+    const copySelectionInHeaderFooter = vi.fn(() => ({ ok: true, text: '머리글' }));
+    command('edit:copy')?.execute({
+      getContext: () => ({ inPictureObjectSelection: false, inTableObjectSelection: false }),
+      getInputHandler: () => ({
+        cursor: { isInHeaderFooter: () => true },
+        getNonEmptyHeaderFooterSelection: () => ({
+          start: { sectionIdx: 0, isHeader: true, applyTo: 'Both', paraIdx: 0, charOffset: 0 },
+          end: { paraIdx: 0, charOffset: 3 },
+        }),
+      }),
+      wasm: { copySelectionInHeaderFooter },
+    } as never);
+    await flushClipboardAction();
+
+    expect(copySelectionInHeaderFooter).toHaveBeenCalledWith(0, true, 'Both', 0, 0, 0, 3);
+    expect(writeTextHtmlToClipboard).toHaveBeenLastCalledWith('머리글', 'marked:');
+  });
+
+  it('falls back to async readClipboardData when performPaste returns false', async () => {
+    readClipboardData.mockResolvedValue({ text: '붙여넣기', html: '<b>붙여넣기</b>' });
+    const ih = { performPaste: vi.fn(() => false) };
+
+    command('edit:paste')?.execute({ getInputHandler: () => ih } as never);
+    await flushClipboardAction();
+
+    expect(readClipboardData).toHaveBeenCalledOnce();
+    expect(pasteDataWithUpstreamHandler).toHaveBeenCalledWith(ih, {
+      text: '붙여넣기',
+      html: '<b>붙여넣기</b>',
+    });
   });
 });

@@ -101,8 +101,16 @@
   box-shadow: var(--shadow-dropdown);
 }
 
-.custom-select.open .custom-select-menu {
+.custom-select.open .custom-select-menu,
+.custom-select-menu.hop-portal-open {
   display: block;
+}
+
+.custom-select-menu.hop-portal-open {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 12000;
 }
 
 .custom-select-option {

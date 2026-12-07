@@ -6,7 +6,7 @@ import { getLocalFonts } from '@/core/local-fonts';
 import { sanitizeAuthoringFontFamily } from '@/core/font-authoring-policy';
 import { getCustomSelectRoot, syncCustomSelect } from './custom-select';
 import { setupColorPicker } from './color-picker';
-import { closeToolbarPopup } from './toolbar-popup';
+import { closeToolbarPopup, createToolbarPopup } from './toolbar-popup';
 import { t } from '../hop-i18n';
 
 /** 서식 도구 모음 (style-bar) 컨트롤러 */
@@ -119,17 +119,28 @@ export class Toolbar {
     }
   }
 
-  /** 글자 효과 드롭다운 설정 */
   private setupCharfxDropdown(): void {
-    // 버튼 클릭 → 드롭다운 열기/닫기
+    const popup = createToolbarPopup(this.charfxDropdown, this.charfxBtn, this.charfxMenu);
+
+    let handledBtnMouse = false;
     this.charfxBtn.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.charfxDropdown.classList.toggle('open');
+      handledBtnMouse = true;
+      popup.toggle();
+      window.setTimeout(() => { handledBtnMouse = false; }, 250);
+    });
+    this.charfxBtn.addEventListener('click', (e) => {
+      if (handledBtnMouse) {
+        handledBtnMouse = false;
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      popup.toggle();
     });
 
-    // 메뉴 항목 클릭 → 커맨드 디스패치 + 닫기
-    this.charfxMenu.addEventListener('mousedown', (e) => {
+    const selectMenuItem = (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
       const item = (e.target as HTMLElement).closest('.sb-dropdown-item') as HTMLElement | null;
@@ -138,14 +149,21 @@ export class Toolbar {
       if (fmt) {
         this.dispatcher.dispatch(`format:${fmt}`);
       }
-      this.charfxDropdown.classList.remove('open');
-    });
+      popup.close();
+    };
 
-    // 외부 클릭 시 닫기
-    document.addEventListener('mousedown', (e) => {
-      if (!this.charfxDropdown.contains(e.target as Node)) {
-        this.charfxDropdown.classList.remove('open');
+    let handledMenuMouse = false;
+    this.charfxMenu.addEventListener('mousedown', (e) => {
+      handledMenuMouse = true;
+      selectMenuItem(e);
+      window.setTimeout(() => { handledMenuMouse = false; }, 250);
+    });
+    this.charfxMenu.addEventListener('click', (e) => {
+      if (handledMenuMouse) {
+        handledMenuMouse = false;
+        return;
       }
+      selectMenuItem(e);
     });
   }
 

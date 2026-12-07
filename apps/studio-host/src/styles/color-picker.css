@@ -1,5 +1,13 @@
-.hop-color-palette:not([hidden]) {
+.hop-color-palette:not([hidden]),
+.hop-color-palette.hop-portal-open {
   display: block;
+}
+
+.hop-color-palette.hop-portal-open {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 12000;
 }
 
 .hop-color-palette .sb-hl-swatch {
