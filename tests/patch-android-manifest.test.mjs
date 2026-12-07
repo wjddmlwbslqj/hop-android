@@ -75,9 +75,14 @@ class MainActivity : TauriActivity() {
     assert.match(activity, /^package net\.golbin\.hop/m);
     assert.match(activity, /__HOP_ANDROID__/);
     assert.match(activity, /onNewIntent/);
+    assert.match(activity, /ACTION_OPEN_DOCUMENT/);
+    assert.match(activity, /openDocumentPicker/);
+    assert.match(activity, /cacheRecentDocumentAsync/);
+    assert.match(activity, /cacheContentUriSync/);
     assert.match(activity, /openExternalUrl/);
     assert.match(activity, /shareBase64File/);
     assert.match(activity, /printWebView/);
+    assert.match(activity, /\$\{hex\}\.\$\{ext\}/);
 
     const second = patchAndroidProject(mainDir);
     assert.deepEqual(second, {

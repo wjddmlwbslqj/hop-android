@@ -34,8 +34,8 @@ use commands::{
     list_recent_documents, mark_document_dirty, mutate_document, note_finder_recent_document,
     open_document_tracking, prepare_document_open, prepare_staged_hwp_pdf_export,
     prepare_staged_hwp_save, print_webview, query_document, read_local_font,
-    record_recent_document, render_document_preview, render_page_svg, reveal_in_folder,
-    take_pending_open_paths,
+    read_recent_document_cache, record_recent_document, render_document_preview, render_page_svg,
+    reveal_in_folder, take_pending_open_paths,
 };
 use state::AppState;
 use updates::{get_update_state, restart_to_apply_update, start_update_install};
@@ -119,6 +119,7 @@ pub fn run() {
             list_recent_documents,
             clear_recent_documents,
             record_recent_document,
+            read_recent_document_cache,
             note_finder_recent_document,
             render_document_preview,
             get_update_state,

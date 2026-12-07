@@ -1,5 +1,7 @@
 import type { DesktopBridgeApi, RecentDocument } from '@/core/tauri-bridge';
 import { parsePreviewSvg } from '@/ui/preview-svg';
+import { detectDesktopPlatform } from '../core/platform';
+import { beginLoadingOverlay, yieldToNextPaint } from './loading-overlay';
 import { t } from '../hop-i18n';
 
 type HomeScreenBridge = Partial<Pick<
@@ -261,15 +263,34 @@ export class HomeScreen {
   private async openRecentDocument(documentInfo: RecentDocument): Promise<void> {
     if (!this.bridge.openDocumentByPath) return;
 
+    const releaseOverlay = beginLoadingOverlay(t('hop.status.loadingFile'));
     try {
       this.actions.setMessage(t('hop.status.loadingFile'));
+      await yieldToNextPaint();
       this.actions.onBeforeDocumentReplace?.();
-      const payload = await this.bridge.openDocumentByPath(documentInfo.path);
+      const shouldPassOpenOptions =
+        detectDesktopPlatform() === 'android' || Boolean(documentInfo.cachePath);
+      const payload = shouldPassOpenOptions
+        ? await this.bridge.openDocumentByPath(documentInfo.path, {
+            fileName: documentInfo.fileName,
+            cachePath: documentInfo.cachePath,
+          })
+        : await this.bridge.openDocumentByPath(documentInfo.path);
       if (payload) this.actions.onDocumentLoaded(payload);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.actions.setMessage(t('hop.status.fileLoadFailed', { error: message }));
+      const statusMessage = t('hop.status.fileLoadFailed', { error: message });
+      this.actions.setMessage(statusMessage);
+      if (
+        typeof alert === 'function' &&
+        (detectDesktopPlatform() === 'android' ||
+          (typeof window !== 'undefined' && window.innerWidth < 768))
+      ) {
+        alert(statusMessage);
+      }
       console.error('[home-screen] recent document open failed:', error);
+    } finally {
+      releaseOverlay();
     }
   }
 

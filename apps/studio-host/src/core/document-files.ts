@@ -4,8 +4,8 @@ export function isContentUri(value: string): boolean {
 
 export function isSupportedDocumentPath(value: string): boolean {
   if (isContentUri(value)) return true;
-  const lower = value.toLowerCase();
-  return lower.endsWith('.hwp') || lower.endsWith('.hwpx');
+  const clean = value.trim().split(/[?#]/, 1)[0]?.toLowerCase() ?? '';
+  return clean.endsWith('.hwp') || clean.endsWith('.hwpx');
 }
 
 export function hasSupportedDocumentPath(paths: string[]): boolean {

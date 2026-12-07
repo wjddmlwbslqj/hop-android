@@ -1,10 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const originalFetch = globalThis.fetch;
 
 describe('font loader', () => {
   beforeEach(() => {
     vi.resetModules();
+    globalThis.fetch = originalFetch;
     delete (globalThis as { document?: unknown }).document;
     delete (globalThis as { FontFace?: unknown }).FontFace;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
   });
 
   it('exposes only authoring-safe families to upstream font dialogs', async () => {
@@ -17,7 +24,7 @@ describe('font loader', () => {
   });
 
   it('registers font-face CSS and loads critical fonts once', async () => {
-    const fontFaces: Array<{ name: string; source: string }> = [];
+    const fontFaces: Array<{ name: string; source: unknown }> = [];
     installFontEnvironment({
       onFontFace: (face) => fontFaces.push(face),
     });
@@ -30,12 +37,12 @@ describe('font loader', () => {
     expect(progress).toHaveBeenNthCalledWith(1, 1, 2);
     expect(progress).toHaveBeenNthCalledWith(2, 2, 2);
     expect(progress).toHaveBeenCalledTimes(2);
-    expect(fontFaces.some((face) => face.name === '함초롬바탕')).toBe(true);
-    expect(fontFaces.some((face) => face.name === '함초롬돋움')).toBe(true);
+    expect(fontFaces).toHaveLength(2);
+    expect(new Set(fontFaces.map((face) => face.name))).toEqual(new Set(['함초롬돋움', '함초롬바탕']));
   });
 
   it('skips fonts detected from the operating system', async () => {
-    const fontFaces: Array<{ name: string; source: string }> = [];
+    const fontFaces: Array<{ name: string; source: unknown }> = [];
     installFontEnvironment({
       check: (query) => query.includes('"Noto Sans KR"'),
       onFontFace: (face) => fontFaces.push(face),
@@ -50,7 +57,7 @@ describe('font loader', () => {
   });
 
   it('deduplicates aliases that share the same font file', async () => {
-    const fontFaces: Array<{ name: string; source: string }> = [];
+    const fontFaces: Array<{ name: string; source: unknown }> = [];
     installFontEnvironment({
       onFontFace: (face) => fontFaces.push(face),
     });
@@ -59,11 +66,47 @@ describe('font loader', () => {
 
     await loadWebFonts(['돋움', '굴림', '새굴림'], progress);
 
-    const notoSansLoads = fontFaces.filter((face) => face.source.includes('NotoSansKR-Regular.woff2'));
+    const notoSansLoads = fontFaces.filter(
+      (face) => typeof face.source === 'string' && face.source.includes('NotoSansKR-Regular.woff2'),
+    );
     expect(progress).toHaveBeenCalledTimes(2);
     expect(notoSansLoads.some((face) => face.name === '돋움')).toBe(true);
     expect(notoSansLoads.some((face) => face.name === '굴림')).toBe(true);
     expect(notoSansLoads.some((face) => face.name === '새굴림')).toBe(true);
+    expect(fontFaces.some((face) => face.name === '맑은 고딕')).toBe(false);
+  });
+
+  it('caches fetched font ArrayBuffers across sequential alias loads and tracks pending fonts', async () => {
+    const fontFaces: Array<{ name: string; source: unknown }> = [];
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+    }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const { appended, fonts } = installFontEnvironment({
+      onFontFace: (face) => fontFaces.push(face),
+    });
+    const { hasPendingWebFonts, loadWebFonts } = await import('./font-loader');
+
+    expect(hasPendingWebFonts([])).toBe(true);
+    await loadWebFonts([]);
+    expect(hasPendingWebFonts([])).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    expect(hasPendingWebFonts(['돋움'])).toBe(true);
+    await loadWebFonts(['돋움', '굴림']);
+    expect(hasPendingWebFonts(['돋움'])).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    expect(hasPendingWebFonts(['맑은 고딕'])).toBe(true);
+    await loadWebFonts(['맑은 고딕']);
+    expect(hasPendingWebFonts(['맑은 고딕'])).toBe(false);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fonts.check).toHaveBeenCalledTimes(19);
+    expect(fontFaces.find((face) => face.name === '돋움')?.source).toBeInstanceOf(ArrayBuffer);
+    expect(fontFaces.find((face) => face.name === '맑은 고딕')?.source).toBeInstanceOf(ArrayBuffer);
+    expect(appended).toHaveLength(1);
   });
 
   it('continues loading when a font face fails', async () => {
@@ -80,7 +123,7 @@ describe('font loader', () => {
   });
 
   it('suppresses substitute faces for families discovered from the native catalog', async () => {
-    const fontFaces: Array<{ name: string; source: string }> = [];
+    const fontFaces: Array<{ name: string; source: unknown }> = [];
     const { appended } = installFontEnvironment({
       onFontFace: (face) => fontFaces.push(face),
     });
@@ -100,7 +143,7 @@ describe('font loader', () => {
   });
 
   it('keeps substitute faces when restricted local fonts are discovered', async () => {
-    const fontFaces: Array<{ name: string; source: string }> = [];
+    const fontFaces: Array<{ name: string; source: unknown }> = [];
     const { appended } = installFontEnvironment({
       onFontFace: (face) => fontFaces.push(face),
     });
@@ -129,7 +172,7 @@ function installFontEnvironment({
   check?: (query: string) => boolean;
   failWhen?: (name: string) => boolean;
   onAdd?: (name: string) => void;
-  onFontFace?: (face: { name: string; source: string }) => void;
+  onFontFace?: (face: { name: string; source: unknown }) => void;
 } = {}) {
   const appended: unknown[] = [];
   const fonts = {
@@ -147,9 +190,9 @@ function installFontEnvironment({
   };
   (globalThis as { FontFace?: unknown }).FontFace = class {
     family: string;
-    source: string;
+    source: unknown;
 
-    constructor(name: string, source: string) {
+    constructor(name: string, source: unknown) {
       this.family = name;
       this.source = source;
       onFontFace({ name, source });

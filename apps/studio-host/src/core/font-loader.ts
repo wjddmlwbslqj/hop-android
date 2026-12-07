@@ -15,7 +15,10 @@ const OS_FONT_CANDIDATES = [
 ];
 
 let fontFaceRegistered = false;
-const loadedFiles = new Set<string>();
+let fallbackBrowserFontsChecked = false;
+let lastSyncedFontCss = '';
+const loadedFamilies = new Set<string>();
+const fontBufferCache = new Map<string, Promise<ArrayBuffer | null>>();
 const detectedOSFonts = new Set<string>();
 let substituteFontStyle: HTMLStyleElement | null = null;
 
@@ -23,11 +26,21 @@ export function getDetectedOSFonts(): ReadonlySet<string> {
   return detectedOSFonts;
 }
 
+export function hasPendingWebFonts(docFonts?: string[]): boolean {
+  const targetSet = buildTargetFontSet(docFonts);
+  return FONT_LIST.some(
+    (font) =>
+      targetSet.has(font.name) &&
+      !detectedOSFonts.has(font.name) &&
+      !loadedFamilies.has(font.name),
+  );
+}
+
 export async function loadWebFonts(
   docFonts?: string[],
   onProgress?: (loaded: number, total: number) => void,
 ): Promise<void> {
-  const targetSet = new Set([...(docFonts ?? []), ...CRITICAL_FONTS]);
+  const targetSet = buildTargetFontSet(docFonts);
   await hydrateDetectedFonts(targetSet);
 
   if (!fontFaceRegistered) {
@@ -37,37 +50,15 @@ export async function loadWebFonts(
     syncRegisteredFontFaces();
   }
 
-  const targetFonts = FONT_LIST.filter((font) => {
-    if (!targetSet.has(font.name)) return false;
-    return !detectedOSFonts.has(font.name);
-  });
-  const toLoad = uniqueFonts(targetFonts);
+  const fileGroups = groupPendingFontsByFile(targetSet);
+  const total = fileGroups.length;
+  if (total === 0) return;
 
-  if (toLoad.length === 0) return;
-
-  const fileToNames = mapFontAliases(toLoad);
   let completed = 0;
-  const total = toLoad.length;
   await Promise.all(
-    toLoad.map(async (font) => {
+    fileGroups.map(async ([file, entries]) => {
       try {
-        const names = fileToNames.get(font.file) ?? [font.name];
-        const loaded = await Promise.all(
-          names.map(async (name) => {
-            const face = new FontFace(
-              name,
-              `url("${font.file}") format("${font.format ?? 'woff2'}")`,
-              font.unicodeRange ? { unicodeRange: font.unicodeRange } : undefined,
-            );
-            return face.load();
-          }),
-        );
-        for (const face of loaded) {
-          document.fonts.add(face);
-        }
-        loadedFiles.add(font.file);
-      } catch {
-        // Missing fonts degrade to CSS fallback families; document loading should continue.
+        await loadFontGroup(file, entries);
       } finally {
         completed += 1;
         onProgress?.(completed, total);
@@ -92,21 +83,76 @@ async function hydrateDetectedFonts(targetFonts: Set<string>): Promise<void> {
     detectedOSFonts.add(family);
   }
 
-  if (detectedOSFonts.size === 0) {
+  if (detectedOSFonts.size === 0 && !fallbackBrowserFontsChecked) {
+    fallbackBrowserFontsChecked = true;
     detectFallbackBrowserFonts();
   }
 }
 
-function mapFontAliases(fontsToLoad: FontEntry[]): Map<string, string[]> {
-  const aliases = new Map<string, string[]>();
-  const filesToLoad = new Set(fontsToLoad.map((font) => font.file));
-  for (const font of FONT_LIST) {
-    if (!filesToLoad.has(font.file) || detectedOSFonts.has(font.name)) continue;
-    const names = aliases.get(font.file) ?? [];
-    names.push(font.name);
-    aliases.set(font.file, names);
+function buildTargetFontSet(docFonts?: string[]): Set<string> {
+  const targetSet = new Set(CRITICAL_FONTS);
+  if (docFonts) {
+    for (const font of docFonts) {
+      if (font) targetSet.add(font);
+    }
   }
-  return aliases;
+  return targetSet;
+}
+
+function groupPendingFontsByFile(targetSet: Set<string>): Array<[string, FontEntry[]]> {
+  const grouped = new Map<string, FontEntry[]>();
+  for (const font of FONT_LIST) {
+    if (!targetSet.has(font.name)) continue;
+    if (detectedOSFonts.has(font.name) || loadedFamilies.has(font.name)) continue;
+    const existing = grouped.get(font.file);
+    if (existing) {
+      existing.push(font);
+    } else {
+      grouped.set(font.file, [font]);
+    }
+  }
+  return Array.from(grouped.entries());
+}
+
+function fetchFontBuffer(file: string): Promise<ArrayBuffer | null> {
+  const cached = fontBufferCache.get(file);
+  if (cached) return cached;
+  if (typeof fetch !== 'function') {
+    const empty = Promise.resolve(null);
+    fontBufferCache.set(file, empty);
+    return empty;
+  }
+  const request = fetch(file)
+    .then(async (response) => {
+      if (!response?.ok) return null;
+      const buffer = await response.arrayBuffer();
+      return buffer instanceof ArrayBuffer && buffer.byteLength > 0 ? buffer : null;
+    })
+    .catch(() => null);
+  fontBufferCache.set(file, request);
+  return request;
+}
+
+async function loadFontGroup(file: string, entries: FontEntry[]): Promise<void> {
+  const sharedBuffer = await fetchFontBuffer(file);
+  await Promise.all(
+    entries.map(async (entry) => {
+      const source: string | ArrayBuffer =
+        sharedBuffer ?? `url("${entry.file}") format("${entry.format ?? 'woff2'}")`;
+      const face = new FontFace(
+        entry.name,
+        source,
+        entry.unicodeRange ? { unicodeRange: entry.unicodeRange } : undefined,
+      );
+      try {
+        const loadedFace = await face.load();
+        document.fonts.add(loadedFace);
+        loadedFamilies.add(entry.name);
+      } catch {
+        return;
+      }
+    }),
+  );
 }
 
 function detectFallbackBrowserFonts(): void {
@@ -116,7 +162,7 @@ function detectFallbackBrowserFonts(): void {
         detectedOSFonts.add(name);
       }
     } catch {
-      // Font detection is best-effort only.
+      continue;
     }
   }
 }
@@ -130,22 +176,14 @@ function registerFontFaces(): void {
 function syncRegisteredFontFaces(): void {
   if (!substituteFontStyle) return;
 
-  substituteFontStyle.textContent = FONT_LIST
+  const nextCss = FONT_LIST
     .filter((font) => !detectedOSFonts.has(font.name))
     .map((font) => {
       const unicodeRange = font.unicodeRange ? ` unicode-range: ${font.unicodeRange};` : '';
       return `@font-face { font-family: "${font.name}"; src: url("${font.file}") format("${font.format ?? 'woff2'}"); font-display: swap;${unicodeRange} }`;
     })
     .join('\n');
-}
-
-function uniqueFonts(fonts: FontEntry[]): FontEntry[] {
-  const seenFiles = new Set<string>();
-  const result: FontEntry[] = [];
-  for (const font of fonts) {
-    if (loadedFiles.has(font.file) || seenFiles.has(font.file)) continue;
-    seenFiles.add(font.file);
-    result.push(font);
-  }
-  return result;
+  if (nextCss === lastSyncedFontCss) return;
+  lastSyncedFontCss = nextCss;
+  substituteFontStyle.textContent = nextCss;
 }

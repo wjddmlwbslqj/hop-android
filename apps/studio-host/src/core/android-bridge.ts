@@ -3,6 +3,9 @@ import { detectDesktopPlatform } from './platform';
 export interface HopAndroidNativeBridge {
   takePendingIntentsJson?(): string;
   getDisplayName?(uri: string): string;
+  openDocumentPicker?(): boolean;
+  cacheRecentDocumentAsync?(uri: string, fileName: string): string;
+  cacheContentUriSync?(uri: string, fileName: string): string;
   openExternalUrl?(url: string, chooseApp: boolean): boolean;
   shareBase64File?(base64Data: string, fileName: string, mimeType: string, mode: 'view' | 'share'): boolean;
   printWebView?(jobName: string): boolean;
@@ -13,11 +16,17 @@ export interface AndroidOpenIntent {
   fileName?: string;
 }
 
+export type AndroidPickedDocumentResult =
+  | { status: 'unavailable' }
+  | { status: 'cancelled' }
+  | { status: 'picked'; intent: AndroidOpenIntent };
+
 type AndroidWindow = Window & {
   __HOP_ANDROID__?: HopAndroidNativeBridge;
 };
 
 const ANDROID_OPEN_URI_EVENT = 'hop-android-open-uri';
+const ANDROID_PICKER_RESULT_EVENT = 'hop-android-picker-result';
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 
 function getAndroidWindow(): AndroidWindow | null {
@@ -96,6 +105,73 @@ export function resolveAndroidDisplayName(uri: string): string | null {
   try {
     const name = bridge.getDisplayName(uri);
     return typeof name === 'string' && name.trim() ? name.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function pickDocumentOnAndroid(): Promise<AndroidPickedDocumentResult> {
+  const win = getAndroidWindow();
+  const bridge = getNativeBridge();
+  if (!win || !bridge?.openDocumentPicker || typeof win.addEventListener !== 'function') {
+    return { status: 'unavailable' };
+  }
+
+  return new Promise<AndroidPickedDocumentResult>((resolve) => {
+    let settled = false;
+    const finish = (result: AndroidPickedDocumentResult) => {
+      if (settled) return;
+      settled = true;
+      win.removeEventListener?.(ANDROID_PICKER_RESULT_EVENT, listener);
+      resolve(result);
+    };
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent).detail as
+        | { cancelled?: unknown; uri?: unknown; fileName?: unknown }
+        | undefined;
+      if (!detail || detail.cancelled === true) {
+        finish({ status: 'cancelled' });
+        return;
+      }
+      const intent = normalizeIntentItem(detail);
+      finish(intent ? { status: 'picked', intent } : { status: 'cancelled' });
+    };
+
+    win.addEventListener(ANDROID_PICKER_RESULT_EVENT, listener);
+    try {
+      const launched = Boolean(bridge.openDocumentPicker?.());
+      if (!launched) {
+        finish({ status: 'unavailable' });
+      }
+    } catch {
+      finish({ status: 'unavailable' });
+    }
+  });
+}
+
+export function cacheRecentDocumentAsyncOnAndroid(
+  uri: string,
+  fileName: string,
+): string | null {
+  const bridge = getNativeBridge();
+  if (!bridge?.cacheRecentDocumentAsync) return null;
+  try {
+    const cachePath = bridge.cacheRecentDocumentAsync(uri, fileName);
+    return typeof cachePath === 'string' && cachePath.trim() ? cachePath.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function cacheContentUriSyncOnAndroid(
+  uri: string,
+  fileName: string,
+): string | null {
+  const bridge = getNativeBridge();
+  if (!bridge?.cacheContentUriSync) return null;
+  try {
+    const cachePath = bridge.cacheContentUriSync(uri, fileName);
+    return typeof cachePath === 'string' && cachePath.trim() ? cachePath.trim() : null;
   } catch {
     return null;
   }

@@ -155,8 +155,23 @@ pub fn record_recent_document(
     app: AppHandle,
     path: String,
     file_name: Option<String>,
+    cache_path: Option<String>,
 ) -> Result<(), String> {
-    recent_documents::record_document_entry(&app, &path, file_name.as_deref())
+    recent_documents::record_document_entry(
+        &app,
+        &path,
+        file_name.as_deref(),
+        cache_path.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn read_recent_document_cache(
+    app: AppHandle,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    let bytes = recent_documents::read_cached_document_bytes(&app, &path)?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]

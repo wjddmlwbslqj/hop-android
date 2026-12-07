@@ -317,6 +317,53 @@ describe('desktop events', () => {
       expect.any(Error),
     );
   });
+
+  it('forwards Android pending intent fileName when opening incoming content URIs', async () => {
+    installTauriMocks();
+    installDocumentStub();
+    const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { platform: 'Linux armv8l', userAgent: 'Android' },
+      configurable: true,
+    });
+    try {
+      (globalThis as { window?: unknown }).window = {
+        __TAURI_INTERNALS__: {},
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        __HOP_ANDROID__: {
+          takePendingIntentsJson: () =>
+            JSON.stringify([{ uri: 'content://provider/docs/77', fileName: '첨부공문.hwpx' }]),
+        },
+      };
+
+      const loaded = { docInfo: { pageCount: 2 }, message: '첨부공문.hwpx — 2페이지' };
+      const eventBus = { emit: vi.fn() };
+      const bridge = {
+        takePendingOpenPaths: vi.fn().mockResolvedValue([]),
+        openDocumentByPath: vi.fn().mockResolvedValue(loaded),
+      };
+
+      await setupDesktopEvents({
+        bridge,
+        dispatcher: { dispatch: vi.fn() } as never,
+        eventBus: eventBus as never,
+        setMessage: vi.fn(),
+        onUpdateState: vi.fn(),
+      });
+
+      expect(bridge.openDocumentByPath).toHaveBeenCalledWith('content://provider/docs/77', {
+        fileName: '첨부공문.hwpx',
+      });
+      expect(eventBus.emit).toHaveBeenCalledWith('desktop-document-loaded', loaded);
+    } finally {
+      if (originalNavigator) {
+        Object.defineProperty(globalThis, 'navigator', originalNavigator);
+      } else {
+        delete (globalThis as { navigator?: unknown }).navigator;
+      }
+    }
+  });
 });
 
 function installTauriMocks() {

@@ -3,9 +3,16 @@ import type { DocumentInfo } from '@/upstream/core';
 import { readFile, remove, stat, writeFile } from '@tauri-apps/plugin-fs';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { finiteFileSize, readFileInChunks, writeFileInChunks } from './chunked-fs';
-import { printWebViewOnAndroid, resolveAndroidDisplayName } from './android-bridge';
+import {
+  cacheContentUriSyncOnAndroid,
+  cacheRecentDocumentAsyncOnAndroid,
+  pickDocumentOnAndroid,
+  printWebViewOnAndroid,
+  resolveAndroidDisplayName,
+} from './android-bridge';
 import { loadDocumentForOpen } from './document-open';
 import { detectDesktopPlatform } from './platform';
+import { beginLoadingOverlay, yieldToNextPaint } from '../ui/loading-overlay';
 import { t } from '../hop-i18n';
 
 type DocumentFormat = 'hwp' | 'hwpx';
@@ -67,11 +74,18 @@ export interface DesktopSaveResult {
 export interface RecentDocument {
   path: string;
   fileName: string;
+  cachePath?: string | null;
+}
+
+export interface OpenDocumentOptions {
+  fileName?: string;
+  cachePath?: string | null;
 }
 
 export interface DesktopLoadPayload {
   docInfo: DocumentInfo;
   message: string;
+  sourceBytes?: Uint8Array;
 }
 
 export interface ActiveDocumentMeta {
@@ -83,7 +97,7 @@ export interface ActiveDocumentMeta {
 
 export interface DesktopBridgeApi {
   openDocumentFromDialog(): Promise<DesktopLoadPayload | null>;
-  openDocumentByPath(path: string): Promise<DesktopLoadPayload | null>;
+  openDocumentByPath(path: string, options?: OpenDocumentOptions): Promise<DesktopLoadPayload | null>;
   takePendingOpenPaths(): Promise<string[]>;
   createNewDocumentAsync(): Promise<DesktopLoadPayload | null>;
   createNewWindow(): Promise<string>;
@@ -118,11 +132,20 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   async openDocumentFromDialog(): Promise<DesktopLoadPayload | null> {
     return this.withDocumentOperation(async () => {
-      const { open } = await import('@tauri-apps/plugin-dialog');
       const isAndroid = detectDesktopPlatform() === 'android';
       if (isAndroid && this.docId) {
         this.dirty = false;
       }
+      if (isAndroid) {
+        const picked = await pickDocumentOnAndroid();
+        if (picked.status === 'cancelled') return null;
+        if (picked.status === 'picked') {
+          return this.openDocumentPath(picked.intent.uri, {
+            fileName: picked.intent.fileName,
+          });
+        }
+      }
+      const { open } = await import('@tauri-apps/plugin-dialog');
       const selected = await open(
         isAndroid
           ? { multiple: false }
@@ -136,46 +159,60 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     });
   }
 
-  async openDocumentByPath(path: string): Promise<DesktopLoadPayload | null> {
+  async openDocumentByPath(
+    path: string,
+    options?: OpenDocumentOptions,
+  ): Promise<DesktopLoadPayload | null> {
     return this.withDocumentOperation(() => {
       if (this.isAndroidPlatform() && this.docId) {
         this.dirty = false;
       }
-      return this.openDocumentPath(path);
+      return this.openDocumentPath(path, options);
     });
   }
 
-  private async openDocumentPath(path: string): Promise<DesktopLoadPayload | null> {
+  private async openDocumentPath(
+    path: string,
+    options?: OpenDocumentOptions,
+  ): Promise<DesktopLoadPayload | null> {
     if (!(await this.confirmReadyForDocumentReplacement())) return null;
 
-    if (this.isContentUri(path)) {
-      return this.openContentUri(path);
-    }
-
-    await this.invoke<void>('prepare_document_open', { path });
-    const { bytes, sourceFingerprint } = await this.readFileForOpen(path);
-    const result = await this.invoke<NativeOpenResult>('open_document_tracking', {
-      path,
-      sourceFingerprint,
-    });
-    const previousDocId = this.docId;
+    const releaseOverlay = beginLoadingOverlay(t('hop.status.loadingFile'));
+    await yieldToNextPaint();
     try {
-      const info = await loadDocumentForOpen(this, bytes, result.fileName);
-      if (!info) {
-        await this.closeNativeDocument(result.docId);
-        return null;
+      const normalizedPath = this.normalizeDocumentPath(path);
+      if (this.isContentUri(normalizedPath)) {
+        return await this.openContentUri(normalizedPath, options);
       }
-      this.applyNativeOpenResult(result, this.normalizedSourceFormat(super.getSourceFormat()));
-      await this.noteFinderRecentDocument(path);
-      await this.recordRecentDocument(path);
-      await this.closeReplacedDocument(previousDocId, result.docId);
-      return {
-        docInfo: info,
-        message: t('ui.sbMessage.filePages', { p1: result.fileName, p2: info.pageCount }),
-      };
-    } catch (error) {
-      await this.closeNativeDocument(result.docId);
-      throw error;
+
+      await this.invoke<void>('prepare_document_open', { path: normalizedPath });
+      const { bytes, sourceFingerprint } = await this.readFileForOpen(normalizedPath);
+      const result = await this.invoke<NativeOpenResult>('open_document_tracking', {
+        path: normalizedPath,
+        sourceFingerprint,
+      });
+      const previousDocId = this.docId;
+      try {
+        const info = await loadDocumentForOpen(this, bytes, result.fileName);
+        if (!info) {
+          await this.closeNativeDocument(result.docId);
+          return null;
+        }
+        this.applyNativeOpenResult(result, this.normalizedSourceFormat(super.getSourceFormat()));
+        await this.noteFinderRecentDocument(normalizedPath);
+        await this.recordRecentDocument(normalizedPath);
+        await this.closeReplacedDocument(previousDocId, result.docId);
+        return {
+          docInfo: info,
+          message: t('ui.sbMessage.filePages', { p1: result.fileName, p2: info.pageCount }),
+          sourceBytes: bytes,
+        };
+      } catch (error) {
+        await this.closeNativeDocument(result.docId);
+        throw error;
+      }
+    } finally {
+      releaseOverlay();
     }
   }
 
@@ -427,8 +464,14 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     }
   }
 
-  private async recordRecentDocument(path: string, fileName?: string): Promise<void> {
-    const args = fileName ? { path, fileName } : { path };
+  private async recordRecentDocument(
+    path: string,
+    fileName?: string,
+    cachePath?: string | null,
+  ): Promise<void> {
+    const args: Record<string, unknown> = { path };
+    if (fileName) args.fileName = fileName;
+    if (cachePath) args.cachePath = cachePath;
     await this.invoke<void>('record_recent_document', args).catch((error: unknown) => {
       console.warn('[TauriBridge] recent document update failed:', error);
     });
@@ -646,8 +689,57 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return { len: size, modifiedMillis };
   }
 
+  private normalizeDocumentPath(rawPath: string): string {
+    const trimmed = rawPath.trim();
+    if (!trimmed.toLowerCase().startsWith('file://')) {
+      return trimmed;
+    }
+    try {
+      return decodeURIComponent(new URL(trimmed).pathname);
+    } catch {
+      return trimmed;
+    }
+  }
+
+  private toUint8Array(raw: ArrayBuffer | Uint8Array | number[]): Uint8Array {
+    if (raw instanceof Uint8Array) return raw;
+    if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+    return Uint8Array.from(raw);
+  }
+
+  private async readCachedRecentDocumentBytes(uri: string): Promise<Uint8Array> {
+    const raw = await this.invoke<ArrayBuffer | Uint8Array | number[]>(
+      'read_recent_document_cache',
+      { path: uri },
+    );
+    return this.toUint8Array(raw);
+  }
+
+  private async readContentUriBytes(
+    uri: string,
+    hintedFileName: string,
+  ): Promise<{ bytes: Uint8Array; syncedCachePath: string | null; fromStoredCache: boolean }> {
+    try {
+      const directBytes = await readFile(uri);
+      if (directBytes.byteLength > 0) {
+        return { bytes: directBytes, syncedCachePath: null, fromStoredCache: false };
+      }
+    } catch {
+    }
+
+    const syncedCachePath = cacheContentUriSyncOnAndroid(uri, hintedFileName);
+    if (syncedCachePath) {
+      await this.recordRecentDocument(uri, hintedFileName, syncedCachePath);
+      const syncedBytes = await this.readCachedRecentDocumentBytes(uri);
+      return { bytes: syncedBytes, syncedCachePath, fromStoredCache: false };
+    }
+
+    const cachedBytes = await this.readCachedRecentDocumentBytes(uri);
+    return { bytes: cachedBytes, syncedCachePath: null, fromStoredCache: true };
+  }
+
   private isContentUri(path: string): boolean {
-    return path.startsWith('content://');
+    return path.trim().toLowerCase().startsWith('content://');
   }
 
   private isAndroidContentDoc(docId: string | null): boolean {
@@ -672,13 +764,16 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   private async openContentUri(
     uri: string,
-    preferredFileName?: string,
+    options?: OpenDocumentOptions,
   ): Promise<DesktopLoadPayload | null> {
-    const bytes = await readFile(uri);
     const fileName =
-      preferredFileName?.trim() ||
+      options?.fileName?.trim() ||
       resolveAndroidDisplayName(uri) ||
       this.extractFileNameFromUri(uri);
+    const { bytes, syncedCachePath, fromStoredCache } = await this.readContentUriBytes(
+      uri,
+      fileName,
+    );
     const previousDocId = this.docId;
     if (previousDocId && this.isAndroidContentDoc(previousDocId)) {
       this.docId = null;
@@ -696,13 +791,19 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     this.dirty = false;
     this.fileName = fileName;
     this.updateDocumentTitle();
-    await this.recordRecentDocument(uri, fileName);
+    const cachePath = fromStoredCache
+      ? options?.cachePath ?? null
+      : syncedCachePath ?? cacheRecentDocumentAsyncOnAndroid(uri, fileName);
+    if (!syncedCachePath) {
+      await this.recordRecentDocument(uri, fileName, cachePath);
+    }
     if (previousDocId && !this.isAndroidContentDoc(previousDocId)) {
       await this.closeNativeDocument(previousDocId);
     }
     return {
       docInfo: info,
       message: t('ui.sbMessage.filePages', { p1: fileName, p2: info.pageCount }),
+      sourceBytes: bytes,
     };
   }
 
@@ -721,7 +822,8 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     this.fileName =
       resolveAndroidDisplayName(targetUri) || this.extractFileNameFromUri(targetUri);
     this.updateDocumentTitle();
-    await this.recordRecentDocument(targetUri, this.fileName);
+    const cachePath = cacheRecentDocumentAsyncOnAndroid(targetUri, this.fileName);
+    await this.recordRecentDocument(targetUri, this.fileName, cachePath);
     return {
       docId: this.docId,
       sourcePath: this.sourcePath,

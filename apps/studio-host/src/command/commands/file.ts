@@ -129,7 +129,14 @@ const desktopCommands = new Map<string, CommandDef>([
 
       emitStatus(services, t('hop.status.loadingFile'));
       services.eventBus.emit('before-document-replace');
-      const payload = await desktop.openDocumentByPath(selected.path);
+      const shouldPassOpenOptions =
+        detectDesktopPlatform() === 'android' || Boolean(selected.cachePath);
+      const payload = shouldPassOpenOptions
+        ? await desktop.openDocumentByPath(selected.path, {
+            fileName: selected.fileName,
+            cachePath: selected.cachePath,
+          })
+        : await desktop.openDocumentByPath(selected.path);
       if (payload) services.eventBus.emit('desktop-document-loaded', payload);
     });
   })],

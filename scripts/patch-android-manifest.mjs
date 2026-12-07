@@ -120,6 +120,7 @@ function findMainActivityPath(javaRoot) {
 function buildMainActivitySource(packageDeclaration) {
   return `${packageDeclaration}
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -132,17 +133,40 @@ import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 class MainActivity : TauriActivity() {
   private val pendingLock = Any()
   private val pendingIntents = mutableListOf<Pair<String, String?>>()
   private val displayNameCache = mutableMapOf<String, String>()
+  private val cacheExecutor = Executors.newSingleThreadExecutor()
   @Volatile
   private var attachedWebView: WebView? = null
+
+  private val openDocumentLauncher =
+    registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+      if (uri != null) {
+        takePersistablePermission(uri)
+        val uriString = uri.toString()
+        val fileName = queryDisplayName(uri)
+        synchronized(pendingLock) {
+          if (!fileName.isNullOrBlank()) {
+            displayNameCache[uriString] = fileName
+          }
+        }
+        dispatchPickerResultToWebView(uriString, fileName, cancelled = false)
+      } else {
+        dispatchPickerResultToWebView(null, null, cancelled = true)
+      }
+    }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -162,30 +186,107 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(HopAndroidBridge(), "${MAIN_ACTIVITY_MARKER}")
   }
 
+  override fun onDestroy() {
+    cacheExecutor.shutdown()
+    super.onDestroy()
+  }
+
   private fun captureIncomingIntent(intent: Intent, notifyWebView: Boolean) {
     val uri = extractIncomingUri(intent) ?: return
     val uriString = uri.toString()
     if (uriString.isBlank()) return
 
-    if ((intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
-      try {
-        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      } catch (_: SecurityException) {
-      } catch (_: UnsupportedOperationException) {
+    val fileName = queryDisplayName(uri)
+    val openedPath = if (uri.scheme == "file") (uri.path ?: uriString) else uriString
+
+    if (uri.scheme == "content") {
+      takePersistablePermission(uri)
+      val targetCacheFile = cacheFileForUri(uriString, fileName)
+      cacheExecutor.execute {
+        copyUriToCacheFile(uri, targetCacheFile)
       }
     }
 
-    val fileName = queryDisplayName(uri)
     synchronized(pendingLock) {
       if (!fileName.isNullOrBlank()) {
-        displayNameCache[uriString] = fileName
+        displayNameCache[openedPath] = fileName
       }
       if (!notifyWebView || attachedWebView == null) {
-        pendingIntents.add(uriString to fileName)
+        pendingIntents.add(openedPath to fileName)
         return
       }
     }
-    dispatchOpenIntentToWebView(uriString, fileName)
+    dispatchOpenIntentToWebView(openedPath, fileName)
+  }
+
+  private fun takePersistablePermission(uri: Uri) {
+    try {
+      contentResolver.takePersistableUriPermission(
+        uri,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+      )
+      return
+    } catch (_: SecurityException) {
+    } catch (_: UnsupportedOperationException) {
+    }
+    try {
+      contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } catch (_: SecurityException) {
+    } catch (_: UnsupportedOperationException) {
+    }
+  }
+
+  private fun recentCacheDir(): File {
+    val baseDir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      dataDir
+    } else {
+      File(applicationInfo.dataDir)
+    }
+    return File(baseDir, "recent-cache").apply { mkdirs() }
+  }
+
+  private fun cacheFileForUri(uriString: String, fileName: String?): File {
+    val digest = MessageDigest.getInstance("SHA-256")
+      .digest(uriString.toByteArray(Charsets.UTF_8))
+    val hex = digest.joinToString("") { "%02x".format(it) }
+    val rawName = fileName?.trim().orEmpty().ifEmpty { Uri.parse(uriString).lastPathSegment.orEmpty() }
+    val cleanName = rawName.substringBefore('?').substringBefore('#').lowercase()
+    val ext = if (cleanName.endsWith(".hwpx")) "hwpx" else "hwp"
+    return File(recentCacheDir(), "\${hex}.\${ext}")
+  }
+
+  private fun copyUriToCacheFile(uri: Uri, targetFile: File): Boolean {
+    val tempFile = File(targetFile.parentFile, "\${targetFile.name}.\${System.nanoTime()}.tmp")
+    return try {
+      val input = contentResolver.openInputStream(uri) ?: return false
+      input.use { stream ->
+        FileOutputStream(tempFile).use { output ->
+          val buffer = ByteArray(64 * 1024)
+          while (true) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            output.write(buffer, 0, read)
+          }
+          output.flush()
+        }
+      }
+      if (tempFile.length() == 0L) {
+        tempFile.delete()
+        return false
+      }
+      var moved = tempFile.renameTo(targetFile)
+      if (!moved && targetFile.exists()) {
+        targetFile.delete()
+        moved = tempFile.renameTo(targetFile)
+      }
+      if (!moved) {
+        tempFile.delete()
+      }
+      moved
+    } catch (_: Exception) {
+      tempFile.delete()
+      false
+    }
   }
 
   private fun extractIncomingUri(intent: Intent): Uri? {
@@ -232,6 +333,26 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun dispatchPickerResultToWebView(
+    uriString: String?,
+    fileName: String?,
+    cancelled: Boolean,
+  ) {
+    val detailJson = JSONObject().apply {
+      put("cancelled", cancelled)
+      if (!uriString.isNullOrBlank()) {
+        put("uri", uriString)
+      }
+      if (!fileName.isNullOrBlank()) {
+        put("fileName", fileName)
+      }
+    }.toString()
+    val script = "window.dispatchEvent(new CustomEvent('hop-android-picker-result', { detail: $detailJson }));"
+    runOnUiThread {
+      attachedWebView?.evaluateJavascript(script, null)
+    }
+  }
+
   private inner class HopAndroidBridge {
     @JavascriptInterface
     fun takePendingIntentsJson(): String {
@@ -268,6 +389,50 @@ class MainActivity : TauriActivity() {
         }
       }
       return resolved
+    }
+
+    @JavascriptInterface
+    fun openDocumentPicker(): Boolean {
+      return try {
+        val pickerIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+          addCategory(Intent.CATEGORY_OPENABLE)
+          type = "*/*"
+          addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+              Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+              Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+          )
+        }
+        runOnUiThread {
+          try {
+            openDocumentLauncher.launch(pickerIntent)
+          } catch (_: Exception) {
+            dispatchPickerResultToWebView(null, null, cancelled = true)
+          }
+        }
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    @JavascriptInterface
+    fun cacheRecentDocumentAsync(uriString: String, fileName: String): String {
+      val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return ""
+      if (parsed.scheme != "content") return ""
+      val target = cacheFileForUri(uriString, fileName)
+      cacheExecutor.execute {
+        copyUriToCacheFile(parsed, target)
+      }
+      return target.absolutePath
+    }
+
+    @JavascriptInterface
+    fun cacheContentUriSync(uriString: String, fileName: String): String {
+      val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return ""
+      if (parsed.scheme != "content") return ""
+      val target = cacheFileForUri(uriString, fileName)
+      return if (copyUriToCacheFile(parsed, target)) target.absolutePath else ""
     }
 
     @JavascriptInterface
@@ -351,7 +516,9 @@ function patchMainActivity(javaRoot) {
   const activityPath = findMainActivityPath(javaRoot);
   if (!activityPath) return false;
   const existing = readFileSync(activityPath, 'utf8');
-  if (existing.includes(MAIN_ACTIVITY_MARKER)) return false;
+  if (existing.includes(MAIN_ACTIVITY_MARKER) && existing.includes('openDocumentPicker')) {
+    return false;
+  }
 
   const packageLine = existing
     .split(/\r?\n/)

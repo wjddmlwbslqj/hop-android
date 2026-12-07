@@ -6,6 +6,7 @@ import {
   subscribeAndroidOpenIntent,
   takePendingAndroidOpenIntents,
 } from './android-bridge';
+import { detectDesktopPlatform } from './platform';
 import type { DesktopBridgeApi, DesktopLoadPayload, DesktopUpdateState } from './tauri-bridge';
 import { t } from '../hop-i18n';
 
@@ -83,6 +84,7 @@ export async function setupDesktopEvents({
       bridge: desktop,
       eventBus,
       paths: [intent.uri],
+      preferredFileNames: intent.fileName ? new Map([[intent.uri, intent.fileName]]) : undefined,
       setMessage,
     });
   });
@@ -108,11 +110,16 @@ export async function setupDesktopEvents({
   });
 
   const pending = await desktop.takePendingOpenPaths?.();
-  const pendingAndroid = takePendingAndroidOpenIntents().map((intent) => intent.uri);
+  const pendingAndroidIntents = takePendingAndroidOpenIntents();
+  const preferredFileNames = new Map<string, string>();
+  for (const intent of pendingAndroidIntents) {
+    if (intent.fileName) preferredFileNames.set(intent.uri, intent.fileName);
+  }
   await openLatestDesktopDocument({
     bridge: desktop,
     eventBus,
-    paths: [...(pending ?? []), ...pendingAndroid],
+    paths: [...(pending ?? []), ...pendingAndroidIntents.map((intent) => intent.uri)],
+    preferredFileNames,
     setMessage,
   });
 
@@ -200,11 +207,13 @@ async function openLatestDesktopDocument({
   bridge,
   eventBus,
   paths,
+  preferredFileNames,
   setMessage,
 }: {
   bridge: DesktopRuntimeBridge;
   eventBus: EventBus;
   paths: string[];
+  preferredFileNames?: ReadonlyMap<string, string>;
   setMessage(message: string): void;
 }): Promise<void> {
   const path = findLatestSupportedDocumentPath(paths);
@@ -214,14 +223,24 @@ async function openLatestDesktopDocument({
   }
   if (!bridge.openDocumentByPath) return;
 
+  const fileName = preferredFileNames?.get(path);
   try {
     setMessage(t('hop.status.loadingFile'));
     eventBus.emit('before-document-replace');
-    const loaded = await bridge.openDocumentByPath(path);
+    const loaded = fileName
+      ? await bridge.openDocumentByPath(path, { fileName })
+      : await bridge.openDocumentByPath(path);
     if (loaded) eventBus.emit('desktop-document-loaded', loaded);
   } catch (error) {
     const errMsg = t('hop.status.fileLoadFailed', { error: String(error) });
     setMessage(errMsg);
+    if (
+      typeof alert === 'function' &&
+      (detectDesktopPlatform() === 'android' ||
+        (typeof window !== 'undefined' && window.innerWidth < 768))
+    ) {
+      alert(errMsg);
+    }
     console.error('[desktop-events] 데스크톱 파일 로드 실패:', error);
   }
 }

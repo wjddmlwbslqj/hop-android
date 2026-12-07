@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hydrateDesktopPlatform, resetDesktopPlatformOverride } from './platform';
 import {
+  cacheContentUriSyncOnAndroid,
+  cacheRecentDocumentAsyncOnAndroid,
   installAndroidExternalLinkInterceptor,
   openExternalUrlOnAndroid,
+  pickDocumentOnAndroid,
   printWebViewOnAndroid,
   resolveAndroidDisplayName,
   subscribeAndroidOpenIntent,
@@ -125,5 +128,71 @@ describe('android-bridge', () => {
     expect(fallbackOpen).not.toHaveBeenCalled();
 
     uninstall();
+  });
+
+  it('picks documents through __HOP_ANDROID__.openDocumentPicker event roundtrip', async () => {
+    const listeners = new Map<string, Set<(event: Event) => void>>();
+    const dispatch = (name: string, detail: unknown) => {
+      for (const listener of listeners.get(name) ?? []) {
+        listener({ detail } as unknown as Event);
+      }
+    };
+    const openDocumentPicker = vi.fn(() => {
+      queueMicrotask(() => {
+        dispatch('hop-android-picker-result', {
+          cancelled: false,
+          uri: 'content://docs/picked-1',
+          fileName: '선택문서.hwp',
+        });
+      });
+      return true;
+    });
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (name: string, fn: (event: Event) => void) => {
+        const set = listeners.get(name) ?? new Set();
+        set.add(fn);
+        listeners.set(name, set);
+      },
+      removeEventListener: (name: string, fn: (event: Event) => void) => {
+        listeners.get(name)?.delete(fn);
+      },
+      __HOP_ANDROID__: { openDocumentPicker },
+    };
+
+    await expect(pickDocumentOnAndroid()).resolves.toEqual({
+      status: 'picked',
+      intent: { uri: 'content://docs/picked-1', fileName: '선택문서.hwp' },
+    });
+    expect(listeners.get('hop-android-picker-result')?.size ?? 0).toBe(0);
+
+    openDocumentPicker.mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        dispatch('hop-android-picker-result', { cancelled: true });
+      });
+      return true;
+    });
+    await expect(pickDocumentOnAndroid()).resolves.toEqual({ status: 'cancelled' });
+
+    openDocumentPicker.mockImplementationOnce(() => false);
+    await expect(pickDocumentOnAndroid()).resolves.toEqual({ status: 'unavailable' });
+  });
+
+  it('returns Android recent document cache paths and handles unavailable native methods', () => {
+    const cacheRecentDocumentAsync = vi.fn(() => ' /data/data/pkg/recent-cache/a.hwp ');
+    const cacheContentUriSync = vi.fn(() => '/data/data/pkg/recent-cache/b.hwpx');
+    (globalThis as { window?: unknown }).window = {
+      __HOP_ANDROID__: { cacheRecentDocumentAsync, cacheContentUriSync },
+    };
+
+    expect(cacheRecentDocumentAsyncOnAndroid('content://docs/1', 'a.hwp')).toBe(
+      '/data/data/pkg/recent-cache/a.hwp',
+    );
+    expect(cacheContentUriSyncOnAndroid('content://docs/2', 'b.hwpx')).toBe(
+      '/data/data/pkg/recent-cache/b.hwpx',
+    );
+
+    (globalThis as { window?: unknown }).window = { __HOP_ANDROID__: {} };
+    expect(cacheRecentDocumentAsyncOnAndroid('content://docs/1', 'a.hwp')).toBeNull();
+    expect(cacheContentUriSyncOnAndroid('content://docs/2', 'b.hwpx')).toBeNull();
   });
 });

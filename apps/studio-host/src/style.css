@@ -206,3 +206,51 @@ body > textarea::selection {
   background: transparent !important;
   color: transparent !important;
 }
+
+#hop-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(2px);
+}
+
+#hop-loading-overlay[hidden] {
+  display: none;
+}
+
+.hop-loading-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-radius: 10px;
+  background: var(--bg-dialog, #ffffff);
+  color: var(--text-primary, #1f2328);
+  border: 1px solid var(--border-color, rgba(15, 23, 42, 0.12));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.hop-loading-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--border-color, rgba(15, 23, 42, 0.18));
+  border-top-color: var(--accent-color, #2563eb);
+  animation: hop-spin 0.75s linear infinite;
+}
+
+.hop-loading-label {
+  white-space: nowrap;
+}
+
+@keyframes hop-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

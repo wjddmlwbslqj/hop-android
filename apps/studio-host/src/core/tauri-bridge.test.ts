@@ -123,6 +123,7 @@ describe('TauriBridge', () => {
     expect(loaded).toEqual({
       docInfo: { pageCount: 2, fontsUsed: [] },
       message: 'opened.hwp — 2페이지',
+      sourceBytes: new Uint8Array([10, 20, 30]),
     });
     expect(document.title).toBe('opened.hwp - HOP');
     expect(setTitleMock).toHaveBeenLastCalledWith(document.title);
@@ -946,6 +947,126 @@ describe('TauriBridge', () => {
       path: 'content://provider/docs/%EA%B3%84%EC%95%BD%EC%84%9C.hwpx#page=1',
       fileName: '계약서.hwpx',
     });
+  });
+
+  it('uses native Android picker when available and passes picked fileName and cachePath', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const listeners = new Map<string, Set<(event: Event) => void>>();
+    const dispatch = (name: string, detail: unknown) => {
+      for (const listener of listeners.get(name) ?? []) {
+        listener({ detail } as unknown as Event);
+      }
+    };
+    const cacheRecentDocumentAsync = vi.fn(() => '/data/data/pkg/recent-cache/picked.hwp');
+    const openDocumentPicker = vi.fn(() => {
+      queueMicrotask(() => {
+        dispatch('hop-android-picker-result', {
+          cancelled: false,
+          uri: 'content://docs/picked-99',
+          fileName: '회의안.hwp',
+        });
+      });
+      return true;
+    });
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (name: string, fn: (event: Event) => void) => {
+        const set = listeners.get(name) ?? new Set();
+        set.add(fn);
+        listeners.set(name, set);
+      },
+      removeEventListener: (name: string, fn: (event: Event) => void) => {
+        listeners.get(name)?.delete(fn);
+      },
+      __HOP_ANDROID__: { openDocumentPicker, cacheRecentDocumentAsync },
+    };
+    readFileMock.mockResolvedValueOnce(new Uint8Array([5, 6, 7, 8]));
+    invokeMock.mockResolvedValueOnce(undefined);
+
+    const bridge = new TauriBridge();
+    const loaded = await bridge.openDocumentFromDialog();
+
+    expect(openMock).not.toHaveBeenCalled();
+    expect(cacheRecentDocumentAsync).toHaveBeenCalledWith('content://docs/picked-99', '회의안.hwp');
+    expect(invokeMock).toHaveBeenCalledWith('record_recent_document', {
+      path: 'content://docs/picked-99',
+      fileName: '회의안.hwp',
+      cachePath: '/data/data/pkg/recent-cache/picked.hwp',
+    });
+    expect(loaded?.docInfo.pageCount).toBe(2);
+
+    openDocumentPicker.mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        dispatch('hop-android-picker-result', { cancelled: true });
+      });
+      return true;
+    });
+    await expect(bridge.openDocumentFromDialog()).resolves.toBeNull();
+    expect(openMock).not.toHaveBeenCalled();
+  });
+
+  it('falls back to sync cache and stored recent cache when Android content URI readFile fails', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const cacheContentUriSync = vi.fn(() => '/data/data/pkg/recent-cache/stream.hwp');
+    (globalThis as { window?: unknown }).window = {
+      __HOP_ANDROID__: { cacheContentUriSync },
+    };
+    const uri = 'content://stream-only/docs/1';
+    readFileMock.mockRejectedValueOnce(new Error('No asset fd'));
+    invokeMock
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(new Uint8Array([11, 12, 13, 14]));
+
+    const bridge = new TauriBridge();
+    const streamResult = await bridge.openDocumentByPath(uri, { fileName: '스트림.hwp' });
+
+    expect(cacheContentUriSync).toHaveBeenCalledWith(uri, '스트림.hwp');
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'record_recent_document', {
+      path: uri,
+      fileName: '스트림.hwp',
+      cachePath: '/data/data/pkg/recent-cache/stream.hwp',
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'read_recent_document_cache', { path: uri });
+    expect(streamResult?.docInfo.pageCount).toBe(2);
+
+    cacheContentUriSync.mockReturnValueOnce('');
+    readFileMock.mockRejectedValueOnce(new Error('SecurityException'));
+    invokeMock.mockReset();
+    invokeMock
+      .mockResolvedValueOnce(new Uint8Array([21, 22, 23]))
+      .mockResolvedValueOnce(undefined);
+
+    const cachedResult = await bridge.openDocumentByPath(uri, {
+      fileName: '만료문서.hwp',
+      cachePath: '/data/data/pkg/recent-cache/expired.hwp',
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'read_recent_document_cache', { path: uri });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'record_recent_document', {
+      path: uri,
+      fileName: '만료문서.hwp',
+      cachePath: '/data/data/pkg/recent-cache/expired.hwp',
+    });
+    expect(cachedResult?.docInfo.pageCount).toBe(2);
+  });
+
+  it('normalizes file:// URIs before preparing local document open', async () => {
+    const bridge = new TauriBridge();
+    fsOpenMock.mockResolvedValue(readHandle([10, 20, 30]));
+    invokeMock.mockResolvedValue(
+      nativeOpenResult({
+        docId: 'doc-file-uri',
+        fileName: '내문서.hwp',
+        sourcePath: '/storage/emulated/0/Download/내문서.hwp',
+      }),
+    );
+
+    const loaded = await bridge.openDocumentByPath(
+      'file:///storage/emulated/0/Download/%EB%82%B4%EB%AC%B8%EC%84%9C.hwp',
+    );
+
+    expect(invokeMock).toHaveBeenCalledWith('prepare_document_open', {
+      path: '/storage/emulated/0/Download/내문서.hwp',
+    });
+    expect(loaded?.sourceBytes).toEqual(new Uint8Array([10, 20, 30]));
   });
 });
 

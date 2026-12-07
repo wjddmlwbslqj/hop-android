@@ -17,7 +17,7 @@ import {
 } from '@/upstream/editor';
 import { Toolbar } from '@/ui/toolbar';
 import { CommandPalette, ContextMenu, MenuBar, MODAL_DIALOG_CLOSED_EVENT, initStyleToolbarOverflow } from '@/upstream/ui';
-import { loadWebFonts } from '@/core/font-loader';
+import { hasPendingWebFonts, loadWebFonts } from '@/core/font-loader';
 import { loadStoredLocalFonts } from '@/core/local-fonts';
 import { isSupportedDocumentPath } from '@/core/document-files';
 import { loadDocumentForOpen } from './core/document-open';
@@ -27,12 +27,13 @@ import { confirmSaveBeforeReplacingDocument } from '@/upstream/commands';
 import { enhanceCustomSelects } from '@/ui/custom-select';
 import { UpdateNotice, type UpdateNoticeActions } from '@/ui/update-notice';
 import { HomeScreen } from '@/ui/home-screen';
-import type { DesktopBridgeApi } from '@/core/tauri-bridge';
+import type { DesktopBridgeApi, DesktopLoadPayload } from '@/core/tauri-bridge';
 import { matchGlobalShortcut } from '@/command/shortcut-map';
 import { createCommandRuntime } from './host/command-runtime';
 import { installAndroidExternalLinkInterceptor } from './core/android-bridge';
 import { DocumentTabManager, type DocumentTabEntry } from './core/document-tabs';
 import { createRendererSession } from './host/renderer-session';
+import { beginLoadingOverlay, yieldToNextPaint } from './ui/loading-overlay';
 
 const wasm = createBridge();
 const eventBus = new EventBus();
@@ -64,6 +65,7 @@ let toolbar: Toolbar | null = null;
 let ruler: Ruler | null = null;
 let homeScreen: HomeScreen | null = null;
 let tabManager: DocumentTabManager | null = null;
+let activeDocumentGeneration = 0;
 
 // 상태 바 요소
 const sbMessage = () => document.getElementById('sb-message')!;
@@ -92,11 +94,13 @@ async function initialize(): Promise<void> {
     const tauriRuntime = isTauriRuntime();
     desktopPlatform = await hydrateDesktopPlatform();
     applyDesktopChromePlatformState(document, desktopPlatform);
-    msg.textContent = t('hop.status.loadingWebFonts');
-    await loadStoredLocalFonts().catch(() => null);
-    await loadWebFonts([]);  // CSS @font-face 등록 + CRITICAL 폰트만 로드
     msg.textContent = t('hop.status.loadingEngine');
-    await wasm.initialize();
+    await Promise.all([
+      loadStoredLocalFonts()
+        .catch(() => null)
+        .then(() => loadWebFonts([])),
+      wasm.initialize(),
+    ]);
     msg.textContent = t('hop.status.chooseFile');
 
     const container = document.getElementById('scroll-container')!;
@@ -324,6 +328,7 @@ function setupTabManager(): void {
       await initializeDocument(
         docInfo,
         t('ui.sbMessage.filePages', { p1: tab.title, p2: docInfo.pageCount }),
+        tab.bytes,
       );
       if (tab.dirty) {
         documentState.markDirty('tab-restored');
@@ -710,28 +715,36 @@ function setupEventListeners(): void {
   });
 }
 
-/** 문서 초기화 공통 시퀀스 (loadFile, createNewDocument 양쪽에서 사용) */
 async function initializeDocument(
   docInfo: DocumentInfo,
   displayName: string,
+  sourceBytes?: Uint8Array | null,
 ): Promise<void> {
+  const generation = ++activeDocumentGeneration;
   const msg = sbMessage();
+  const releaseOverlay = beginLoadingOverlay(t('hop.status.loadingFile'));
   try {
     eventBus.emit('document-swapped');
     canvasView?.prepareDocumentLoad();
-    if (docInfo.fontsUsed?.length) {
-      await loadWebFonts(docInfo.fontsUsed, (loaded, total) => {
+    const isMobilePlatform = desktopPlatform === 'android' || desktopPlatform === 'ios';
+    const docFonts = docInfo.fontsUsed ?? [];
+    const needsDocFonts = docFonts.length > 0 && hasPendingWebFonts(docFonts);
+    let deferredFontLoad: Promise<void> | null = null;
+    if (needsDocFonts && !isMobilePlatform) {
+      await loadWebFonts(docFonts, (loaded, total) => {
         msg.textContent = t('hop.status.loadingFonts', { loaded, total });
       });
+    } else if (needsDocFonts) {
+      deferredFontLoad = loadWebFonts([...docFonts]);
     }
     msg.textContent = displayName;
     totalSections = docInfo.sectionCount ?? 1;
     sbSection().textContent = t('ui.sbSection.text', { p1: 1, p2: totalSections });
     void homeScreen?.refresh(true);
     inputHandler?.deactivate();
-    const desktopZoom = isTauriRuntime() ? canvasView?.getViewportManager().getZoom() : undefined;
+    const preserveDesktopZoom = isTauriRuntime() && !isMobilePlatform;
+    const desktopZoom = preserveDesktopZoom ? canvasView?.getViewportManager().getZoom() : undefined;
     await canvasView?.loadDocument();
-    // Upstream's narrow-window auto-fit is for mobile; desktop keeps the chosen zoom.
     if (desktopZoom !== undefined) canvasView?.getViewportManager().setZoom(desktopZoom);
     toolbar?.setEnabled(true);
     toolbar?.initFontDropdown(docInfo.fontsUsed);
@@ -747,13 +760,21 @@ async function initializeDocument(
         sourcePath: activeMeta?.sourcePath ?? null,
         format: activeMeta?.format ?? (wasm.getSourceFormat() === 'hwpx' ? 'hwpx' : 'hwp'),
         dirty: false,
-        bytes: null,
+        bytes: sourceBytes ?? null,
         docInfo,
+      });
+    }
+    if (deferredFontLoad) {
+      void deferredFontLoad.then(async () => {
+        if (generation !== activeDocumentGeneration || !canvasView) return;
+        await canvasView.refreshFontResources();
       });
     }
   } catch (error) {
     console.error('[initDoc] 오류:', error);
     if (window.innerWidth < 768) alert(t('hop.status.initError', { error: String(error) }));
+  } finally {
+    releaseOverlay();
   }
 }
 
@@ -768,11 +789,14 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
   documentReplacementPending = true;
   const msg = sbMessage();
   const previousMessage = msg.textContent;
+  let releaseOverlay: (() => void) | null = null;
   try {
     if (!await canReplaceCurrentDocument(options.skipUnsavedGuard)) return;
 
     tabManager?.snapshotActiveTab();
     msg.textContent = t('hop.status.loadingFile');
+    releaseOverlay = beginLoadingOverlay(t('hop.status.loadingFile'));
+    await yieldToNextPaint();
     const startTime = performance.now();
     const data = new Uint8Array(await file.arrayBuffer());
     const docInfo = await loadDocumentForOpen(wasm, data, file.name);
@@ -784,14 +808,15 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
     await initializeDocument(
       docInfo,
       t('ui.sbMessage.filePagesTimed', { p1: file.name, p2: docInfo.pageCount, p3: elapsed.toFixed(1) }),
+      data,
     );
   } catch (error) {
     const errMsg = t('hop.status.fileLoadFailed', { error: String(error) });
     msg.textContent = errMsg;
     console.error('[main] 파일 로드 실패:', error);
-    // 모바일에서 상태 메시지가 숨겨질 수 있으므로 alert으로도 표시
     if (window.innerWidth < 768) alert(errMsg);
   } finally {
+    releaseOverlay?.();
     documentReplacementPending = false;
   }
 }
@@ -823,8 +848,8 @@ async function createNewDocument(): Promise<void> {
 // 커맨드에서 새 문서 생성 호출
 eventBus.on('create-new-document', () => { createNewDocument(); });
 eventBus.on('desktop-document-loaded', (payload) => {
-  const p = payload as { docInfo: DocumentInfo; message: string };
-  initializeDocument(p.docInfo, p.message);
+  const p = payload as DesktopLoadPayload;
+  initializeDocument(p.docInfo, p.message, p.sourceBytes);
 });
 eventBus.on('desktop-document-saved', () => {
   documentState.markClean('save');

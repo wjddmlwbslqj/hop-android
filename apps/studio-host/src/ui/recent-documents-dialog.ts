@@ -1,4 +1,5 @@
 import type { RecentDocument } from '@/core/tauri-bridge';
+import { detectDesktopPlatform } from '../core/platform';
 import { t } from '../hop-i18n';
 
 export function openRecentDocumentsDialog(
@@ -11,7 +12,7 @@ export function openRecentDocumentsDialog(
     let selectedIndex = 0;
 
     const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
+    overlay.className = 'modal-overlay recent-documents-overlay';
 
     const dialog = document.createElement('div');
     dialog.className = 'dialog-wrap recent-documents-dialog';
@@ -84,6 +85,9 @@ export function openRecentDocumentsDialog(
         item.addEventListener('click', () => {
           selectedIndex = index;
           updateSelection();
+          if (detectDesktopPlatform() === 'android') {
+            close(documents[index] ?? null);
+          }
         });
         item.addEventListener('dblclick', () => close(documents[index] ?? null));
         list.appendChild(item);
