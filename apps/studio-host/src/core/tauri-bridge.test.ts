@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashBytes } from './chunked-fs';
+import { readZipEntries, writeZipEntries } from './docx/zip';
 import { hydrateDesktopPlatform, resetDesktopPlatformOverride } from './platform';
 import { TauriBridge } from './tauri-bridge';
 
@@ -50,6 +51,62 @@ vi.mock('@/core/wasm-bridge', () => ({
     exportHwpMock = vi.fn(() => new Uint8Array([1, 2, 3]));
     sourceFormat = 'hwp';
     requiresPasswordForSave = false;
+    paragraphs = [''];
+    doc = {
+      setFileName: (name: string) => {
+        this.fileName = name;
+      },
+      setPageDef: vi.fn(() => '{"ok":true}'),
+      getPageDef: vi.fn(() => ({
+        width: 59528,
+        height: 84188,
+        marginLeft: 7200,
+        marginRight: 7200,
+        marginTop: 7200,
+        marginBottom: 7200,
+        marginHeader: 4252,
+        marginFooter: 4252,
+        landscape: false,
+      })),
+      getSectionCount: () => 1,
+      getParagraphCount: () => this.paragraphs.length,
+      getParagraphLength: (_sec: number, para: number) => (this.paragraphs[para] ?? '').length,
+      insertParagraph: (_sec: number, para: number) => {
+        this.paragraphs.splice(para, 0, '');
+        return '{"ok":true}';
+      },
+      insertPageBreak: vi.fn(() => '{"ok":true}'),
+      insertText: (_sec: number, para: number, offset: number, text: string) => {
+        const cur = this.paragraphs[para] ?? '';
+        this.paragraphs[para] = cur.slice(0, offset) + text + cur.slice(offset);
+        return '{"ok":true}';
+      },
+      getTextRange: (_sec: number, para: number, start: number, count: number) =>
+        (this.paragraphs[para] ?? '').slice(start, start + count),
+      getCharShapeRuns: (_sec: number, _para: number, start: number, end: number) =>
+        end > start ? [{ startOffset: start, endOffset: end }] : [],
+      getCharPropertiesAt: () => ({ fontFamily: '맑은 고딕', fontSize: 1100 }),
+      getParaPropertiesAt: () => ({ alignment: 'left', lineSpacing: 115 }),
+      getPageControlLayout: () => [],
+      getPictureProperties: () => ({}),
+      getControlImageData: () => new Uint8Array(),
+      getControlImageMime: () => '',
+      getTableCellBboxes: () => [],
+      getCellParagraphCount: () => 0,
+      getCellParagraphLength: () => 0,
+      getTextInCell: () => '',
+      applyParaFormat: vi.fn(() => '{"ok":true}'),
+      applyCharFormat: vi.fn(() => '{"ok":true}'),
+      findOrCreateFontIdForLang: vi.fn(() => 0),
+      insertPicture: vi.fn(() => '{"ok":true}'),
+      createTable: vi.fn(() => '{"ok":true,"paraIdx":0,"controlIdx":0}'),
+      mergeTableCells: vi.fn(() => '{"ok":true}'),
+      insertTextInCell: vi.fn(() => '{"ok":true}'),
+      splitParagraphInCell: vi.fn(() => '{"ok":true}'),
+      applyParaFormatInCell: vi.fn(() => '{"ok":true}'),
+      applyCharFormatInCell: vi.fn(() => '{"ok":true}'),
+    };
+    pageCount = 1;
 
     loadDocument(bytes: Uint8Array, fileName: string) {
       this.sourceFormat = fileName.endsWith('.hwpx') || bytes[0] === 0x50 ? 'hwpx' : 'hwp';
@@ -57,7 +114,18 @@ vi.mock('@/core/wasm-bridge', () => ({
     }
 
     createNewDocument() {
+      this.paragraphs = [''];
       return this.createNewDocumentMock();
+    }
+
+    getDocumentInfo() {
+      return {
+        title: this.fileName,
+        pageCount: 1,
+        sectionCount: 1,
+        paragraphsPerSection: [this.paragraphs.length],
+        fontsUsed: ['맑은 고딕'],
+      };
     }
 
     exportHwp() {
@@ -334,7 +402,7 @@ describe('TauriBridge', () => {
 
     expect(openMock).toHaveBeenCalledWith({
       multiple: false,
-      filters: [{ name: 'HWP/HWPX 문서', extensions: ['hwp', 'hwpx'] }],
+      filters: [{ name: '지원 문서 (HWP/HWPX/DOCX)', extensions: ['hwp', 'hwpx', 'docx'] }],
     });
     expect(loaded?.message).toBe('dialog.hwpx — 3페이지');
   });
@@ -1067,6 +1135,261 @@ describe('TauriBridge', () => {
       path: '/storage/emulated/0/Download/내문서.hwp',
     });
     expect(loaded?.sourceBytes).toEqual(new Uint8Array([10, 20, 30]));
+  });
+
+  it('opens a real .docx file by path, sets sourceFormat to docx, and hydrates wasm', async () => {
+    const docxXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:body><w:p><w:r><w:t>Hello from DOCX</w:t></w:r></w:p></w:body>' +
+      '</w:document>';
+    const docxBytes = await writeZipEntries([
+      { name: 'word/document.xml', data: new TextEncoder().encode(docxXml) },
+    ]);
+    statMock.mockResolvedValueOnce({
+      size: docxBytes.byteLength,
+      isFile: true,
+      mtime: new Date('2026-04-23T00:00:00.000Z'),
+    }).mockResolvedValueOnce({
+      size: docxBytes.byteLength,
+      isFile: true,
+      mtime: new Date('2026-04-23T00:00:00.000Z'),
+    });
+    fsOpenMock.mockResolvedValue(readHandle(docxBytes));
+    invokeMock.mockResolvedValue(
+      nativeOpenResult({
+        docId: 'doc-docx',
+        fileName: 'report.docx',
+        sourcePath: '/tmp/report.docx',
+        format: 'docx',
+      }),
+    );
+
+    const bridge = new TauriBridge();
+    const loaded = await bridge.openDocumentByPath('/tmp/report.docx');
+
+    expect(loaded?.message).toBe('report.docx — 1페이지');
+    expect(bridge.getSourceFormat()).toBe('docx');
+    expect(bridge.getActiveDocumentMeta()).toMatchObject({
+      docId: 'doc-docx',
+      sourcePath: '/tmp/report.docx',
+      format: 'docx',
+      fileName: 'report.docx',
+    });
+    expect(
+      (bridge as unknown as { doc: { getTextRange(s: number, p: number, a: number, b: number): string } }).doc.getTextRange(
+        0,
+        0,
+        0,
+        15,
+      ),
+    ).toBe('Hello from DOCX');
+    await expect(bridge.renderDocumentPreview('/tmp/report.docx')).resolves.toBe('');
+  });
+
+  it('saves an open .docx document in-place via staged docx commands with valid OOXML zip bytes', async () => {
+    const docxXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:body><w:p><w:r><w:t>Editable DOCX</w:t></w:r></w:p></w:body>' +
+      '</w:document>';
+    const docxBytes = await writeZipEntries([
+      { name: 'word/document.xml', data: new TextEncoder().encode(docxXml) },
+    ]);
+    let writtenLen = docxBytes.byteLength;
+    statMock.mockImplementation(async (path: string) => ({
+      size: path.includes('.hop-docx-save-') ? writtenLen : docxBytes.byteLength,
+      isFile: true,
+      mtime: new Date('2026-04-23T00:00:00.000Z'),
+    }));
+    const write = {
+      write: vi.fn(async (bytes: Uint8Array) => {
+        writtenLen = bytes.byteLength;
+        return bytes.byteLength;
+      }),
+      close: vi.fn(async () => undefined),
+    };
+    fsOpenMock.mockResolvedValueOnce(readHandle(docxBytes)).mockResolvedValueOnce(write);
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'prepare_document_open' || command === 'note_finder_recent_document' || command === 'record_recent_document') {
+        return undefined;
+      }
+      if (command === 'open_document_tracking') {
+        return nativeOpenResult({
+          docId: 'doc-docx',
+          fileName: 'report.docx',
+          sourcePath: '/tmp/report.docx',
+          format: 'docx',
+        });
+      }
+      if (command === 'check_external_modification') return { changed: false };
+      if (command === 'prepare_staged_docx_save') {
+        writtenLen = 0;
+        return '/tmp/report.docx.hop-docx-save-1.tmp';
+      }
+      if (command === 'commit_staged_docx_save') {
+        return {
+          docId: 'doc-docx',
+          sourcePath: '/tmp/report.docx',
+          format: 'docx',
+          revision: 2,
+          dirty: false,
+          warnings: [],
+        };
+      }
+      throw new Error(`unexpected command ${command}`);
+    });
+
+    const bridge = new TauriBridge();
+    await bridge.openDocumentByPath('/tmp/report.docx');
+    const saved = await bridge.saveDocumentFromCommand();
+
+    expect(saved).toMatchObject({
+      docId: 'doc-docx',
+      sourcePath: '/tmp/report.docx',
+      format: 'docx',
+      revision: 2,
+      dirty: false,
+    });
+    expect(invokeMock).toHaveBeenCalledWith('prepare_staged_docx_save', { targetPath: '/tmp/report.docx' });
+    expect(invokeMock).toHaveBeenCalledWith('commit_staged_docx_save', expect.objectContaining({
+      docId: 'doc-docx',
+      stagedPath: '/tmp/report.docx.hop-docx-save-1.tmp',
+      targetPath: '/tmp/report.docx',
+    }));
+    const written = write.write.mock.calls[0]?.[0] as Uint8Array;
+    const entries = await readZipEntries(written);
+    expect(entries.has('word/document.xml')).toBe(true);
+    expect(new TextDecoder().decode(entries.get('word/document.xml'))).toContain('Editable DOCX');
+  });
+
+  it('converts between docx and hwp formats using saveDocumentAsFormatFromCommand', async () => {
+    const bridge = new TauriBridge();
+    applyOpenResult(bridge, nativeOpenResult({
+      docId: 'doc-1',
+      fileName: 'draft.hwp',
+      sourcePath: '/tmp/draft.hwp',
+      format: 'hwp',
+    }));
+    saveMock.mockResolvedValueOnce('/tmp/draft-out').mockResolvedValueOnce('/tmp/draft-back');
+    let stagedSize = 0;
+    statMock.mockImplementation(async () => ({
+      size: stagedSize,
+      isFile: true,
+      mtime: new Date('2026-04-23T00:00:00.000Z'),
+    }));
+    const docxWrite = {
+      write: vi.fn(async (bytes: Uint8Array) => {
+        stagedSize = bytes.byteLength;
+        return bytes.byteLength;
+      }),
+      close: vi.fn(async () => undefined),
+    };
+    const hwpWrite = {
+      write: vi.fn(async (bytes: Uint8Array) => {
+        stagedSize = bytes.byteLength;
+        return bytes.byteLength;
+      }),
+      close: vi.fn(async () => undefined),
+    };
+    fsOpenMock.mockResolvedValueOnce(docxWrite).mockResolvedValueOnce(hwpWrite);
+    invokeMock.mockImplementation(async (command: string, args: Record<string, unknown>) => {
+      if (command === 'check_external_modification') return { changed: false };
+      if (command === 'prepare_staged_docx_save') {
+        stagedSize = 0;
+        return '/tmp/draft-out.docx.tmp';
+      }
+      if (command === 'commit_staged_docx_save') {
+        return { docId: 'doc-1', sourcePath: args.targetPath, format: 'docx', revision: 2, dirty: false, warnings: [] };
+      }
+      if (command === 'prepare_staged_hwp_save') {
+        stagedSize = 0;
+        return '/tmp/draft-back.hwp.tmp';
+      }
+      if (command === 'commit_staged_hwp_save') {
+        return { docId: 'doc-1', sourcePath: args.targetPath, format: 'hwp', revision: 3, dirty: false, warnings: [] };
+      }
+      if (command === 'note_finder_recent_document') return undefined;
+      throw new Error(`unexpected command ${command}`);
+    });
+
+    const savedDocx = await bridge.saveDocumentAsFormatFromCommand('docx');
+    expect(saveMock).toHaveBeenNthCalledWith(1, {
+      defaultPath: 'draft.docx',
+      filters: [{ name: 'Word 문서 (DOCX)', extensions: ['docx'] }],
+    });
+    expect(savedDocx?.format).toBe('docx');
+    expect(bridge.getSourceFormat()).toBe('docx');
+
+    const savedHwp = await bridge.saveDocumentAsFormatFromCommand('hwp');
+    expect(saveMock).toHaveBeenNthCalledWith(2, {
+      defaultPath: 'draft-out.hwp',
+      filters: [{ name: 'HWP 문서', extensions: ['hwp'] }],
+    });
+    expect(savedHwp?.format).toBe('hwp');
+    expect(bridge.getSourceFormat()).toBe('hwp');
+  });
+
+  it('creates a blank docx document with createNewDocxDocumentAsync', async () => {
+    const bridge = new TauriBridge();
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'create_document') {
+        return nativeOpenResult({
+          docId: 'new-docx-1',
+          fileName: '새 문서.hwp',
+          sourcePath: null,
+          format: 'hwp',
+        });
+      }
+      throw new Error(`unexpected command ${command}`);
+    });
+
+    const created = await bridge.createNewDocxDocumentAsync();
+
+    expect(created?.message).toBe('새 문서.docx — 1페이지');
+    expect(bridge.getSourceFormat()).toBe('docx');
+    expect(bridge.getActiveDocumentMeta()).toMatchObject({
+      docId: 'new-docx-1',
+      sourcePath: null,
+      format: 'docx',
+      fileName: '새 문서.docx',
+    });
+  });
+
+  it('opens and saves Android content:// docx URIs while preserving docx format', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const getDisplayName = vi.fn(() => '계약서.docx');
+    (globalThis as { window?: unknown }).window = { __HOP_ANDROID__: { getDisplayName } };
+    const docxXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:body><w:p><w:r><w:t>Android DOCX</w:t></w:r></w:p></w:body>' +
+      '</w:document>';
+    const docxBytes = await writeZipEntries([
+      { name: 'word/document.xml', data: new TextEncoder().encode(docxXml) },
+    ]);
+    readFileMock.mockResolvedValueOnce(docxBytes);
+    writeFileMock.mockResolvedValueOnce(undefined);
+    invokeMock.mockResolvedValue(undefined);
+
+    const bridge = new TauriBridge();
+    const uri = 'content://com.android.providers.downloads/document/99';
+    const loaded = await bridge.openDocumentByPath(uri);
+
+    expect(loaded?.message).toBe('계약서.docx — 1페이지');
+    expect(bridge.getSourceFormat()).toBe('docx');
+
+    const saved = await bridge.saveDocumentFromCommand();
+    expect(saved).toMatchObject({
+      sourcePath: uri,
+      format: 'docx',
+      revision: 1,
+      dirty: false,
+    });
+    const written = writeFileMock.mock.calls[0]?.[1] as Uint8Array;
+    const entries = await readZipEntries(written);
+    expect(entries.has('word/document.xml')).toBe(true);
+    expect(new TextDecoder().decode(entries.get('word/document.xml'))).toContain('Android DOCX');
   });
 });
 

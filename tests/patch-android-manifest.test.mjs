@@ -66,6 +66,10 @@ class MainActivity : TauriActivity() {
     assert.match(manifest, /android\.intent\.action\.SEND/);
     assert.match(manifest, /application\/x-hwp/);
     assert.match(manifest, /application\/vnd\.hancom\.hwpx/);
+    assert.match(
+      manifest,
+      /application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document/,
+    );
 
     const filePaths = await readFile(join(xmlDir, 'file_paths.xml'), 'utf8');
     assert.match(filePaths, /name="hop_files"/);
@@ -84,6 +88,7 @@ class MainActivity : TauriActivity() {
     assert.match(activity, /printWebView/);
     assert.match(activity, /writeClipboard/);
     assert.match(activity, /readClipboardJson/);
+    assert.match(activity, /endsWith\("\.docx"\)/);
     assert.match(activity, /\$\{hex\}\.\$\{ext\}/);
     assert.match(activity, /fun showTextActions\(rectJson: String\?, hasSelection: Boolean\): Boolean/);
     assert.match(activity, /fun hideTextActions\(\): Boolean/);
@@ -118,7 +123,7 @@ test('patchAndroidProject re-patches a MainActivity generated before the text ac
     await writeFile(
       join(mainDir, 'AndroidManifest.xml'),
       `<manifest><application><activity android:name=".MainActivity">
-<intent-filter><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/x-hwp" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/x-hwp" /><data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" /></intent-filter>
 <intent-filter><action android:name="android.intent.action.SEND" /></intent-filter>
 </activity></application></manifest>
 `,
@@ -142,7 +147,51 @@ class MainActivity : TauriActivity() {
     const activity = await readFile(join(javaPkgDir, 'MainActivity.kt'), 'utf8');
     assert.match(activity, /fun showTextActions/);
     assert.match(activity, /fun openDocumentPicker/);
+    assert.match(activity, /endsWith\("\.docx"\)/);
     assert.equal(patchAndroidProject(mainDir).activityChanged, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('patchAndroidProject upgrades a pre-DOCX manifest with DOCX VIEW filter idempotently', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hop-android-docx-upgrade-'));
+  try {
+    const mainDir = join(root, 'app/src/main');
+    const javaPkgDir = join(mainDir, 'java/net/golbin/hop');
+    await mkdir(javaPkgDir, { recursive: true });
+    await mkdir(join(mainDir, 'res/xml'), { recursive: true });
+    await writeFile(
+      join(mainDir, 'AndroidManifest.xml'),
+      `<manifest><application><activity android:name=".MainActivity">
+<intent-filter><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/x-hwp" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.SEND" /></intent-filter>
+</activity></application></manifest>
+`,
+    );
+    await writeFile(
+      join(mainDir, 'res/xml/file_paths.xml'),
+      '<paths><files-path name="hop_files" path="." /><cache-path name="hop_cache" path="." /></paths>\n',
+    );
+    await writeFile(
+      join(javaPkgDir, 'MainActivity.kt'),
+      `package net.golbin.hop
+
+class MainActivity : TauriActivity() {
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions endsWith(".docx")
+}
+`,
+    );
+
+    const first = patchAndroidProject(mainDir);
+    assert.deepEqual(first, { manifestChanged: true, filePathsChanged: false, activityChanged: false });
+    const manifest = await readFile(join(mainDir, 'AndroidManifest.xml'), 'utf8');
+    assert.match(
+      manifest,
+      /application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document/,
+    );
+    const second = patchAndroidProject(mainDir);
+    assert.deepEqual(second, { manifestChanged: false, filePathsChanged: false, activityChanged: false });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

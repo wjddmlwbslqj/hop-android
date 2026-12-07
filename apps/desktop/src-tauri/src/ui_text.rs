@@ -88,6 +88,8 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("preview.convertFailed", "미리보기용 문서 변환 실패", "Failed to prepare the document for preview"),
     ("preview.renderFailed", "문서 미리보기를 렌더링할 수 없습니다: {}", "Cannot render the document preview: {}"),
     ("save.hwpxTarget", "HWPX 경로에는 HWP 바이트를 저장할 수 없습니다. .hwp 파일로 저장하세요.", "HWP data cannot be saved to an .hwpx path. Save it as an .hwp file."),
+    ("save.docxTarget", "DOCX 경로에는 HWP 바이트를 저장할 수 없습니다. .hwp 또는 DOCX 저장을 사용하세요.", "HWP data cannot be saved to a .docx path. Save as .hwp or use DOCX save."),
+    ("save.docxInvalid", "유효한 DOCX(ZIP) 문서가 아닙니다.", "The staged file is not a valid DOCX archive."),
     ("save.stagingReadFailed", "staging 파일을 읽을 수 없습니다: {} ({})", "Cannot read the staged file: {} ({})"),
     ("save.verifyFailed", "저장 바이트 검증 실패", "Failed to verify the saved data"),
     ("save.convertFailed", "저장 문서 변환 실패", "Failed to prepare the document for saving"),

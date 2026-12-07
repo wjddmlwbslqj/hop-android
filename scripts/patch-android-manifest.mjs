@@ -9,11 +9,15 @@ const defaultAndroidMainDir = join(
   'apps/desktop/src-tauri/gen/android/app/src/main',
 );
 
+const DOCX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
 const HWP_MIME_TYPES = [
   'application/x-hwp',
   'application/haansofthwp',
   'application/vnd.hancom.hwp',
   'application/vnd.hancom.hwpx',
+  DOCX_MIME_TYPE,
   'application/octet-stream',
 ];
 
@@ -25,6 +29,17 @@ const VIEW_INTENT_FILTER = [
   '                <data android:scheme="content" />',
   '                <data android:scheme="file" />',
   ...HWP_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
+  '            </intent-filter>',
+].join('\n');
+
+const DOCX_VIEW_INTENT_FILTER = [
+  '            <intent-filter>',
+  '                <action android:name="android.intent.action.VIEW" />',
+  '                <category android:name="android.intent.category.DEFAULT" />',
+  '                <category android:name="android.intent.category.BROWSABLE" />',
+  '                <data android:scheme="content" />',
+  '                <data android:scheme="file" />',
+  `                <data android:mimeType="${DOCX_MIME_TYPE}" />`,
   '            </intent-filter>',
 ].join('\n');
 
@@ -46,6 +61,8 @@ function patchAndroidManifest(manifestPath) {
   const additions = [];
   if (!xml.includes('android.intent.action.VIEW') || !xml.includes('application/x-hwp')) {
     additions.push(VIEW_INTENT_FILTER);
+  } else if (!xml.includes(DOCX_MIME_TYPE)) {
+    additions.push(DOCX_VIEW_INTENT_FILTER);
   }
   if (!xml.includes('android.intent.action.SEND')) {
     additions.push(SEND_INTENT_FILTER);
@@ -265,7 +282,11 @@ class MainActivity : TauriActivity() {
     val hex = digest.joinToString("") { "%02x".format(it) }
     val rawName = fileName?.trim().orEmpty().ifEmpty { Uri.parse(uriString).lastPathSegment.orEmpty() }
     val cleanName = rawName.substringBefore('?').substringBefore('#').lowercase()
-    val ext = if (cleanName.endsWith(".hwpx")) "hwpx" else "hwp"
+    val ext = when {
+      cleanName.endsWith(".docx") -> "docx"
+      cleanName.endsWith(".hwpx") -> "hwpx"
+      else -> "hwp"
+    }
     return File(recentCacheDir(), "\${hex}.\${ext}")
   }
 
@@ -675,7 +696,8 @@ function patchMainActivity(javaRoot) {
     existing.includes(MAIN_ACTIVITY_MARKER) &&
     existing.includes('openDocumentPicker') &&
     existing.includes('writeClipboard') &&
-    existing.includes('showTextActions')
+    existing.includes('showTextActions') &&
+    existing.includes('endsWith(".docx")')
   ) {
     return false;
   }

@@ -16,6 +16,7 @@ type DesktopRuntimeBridge = Partial<
     | 'openDocumentByPath'
     | 'takePendingOpenPaths'
     | 'createNewDocumentAsync'
+    | 'createNewDocxDocumentAsync'
     | 'confirmWindowClose'
     | 'destroyCurrentWindow'
     | 'cancelAppQuit'
@@ -136,6 +137,12 @@ export async function createDesktopDocument(bridge: unknown): Promise<DesktopLoa
   const desktop = bridge as DesktopRuntimeBridge;
   if (!desktop.createNewDocumentAsync) return null;
   return desktop.createNewDocumentAsync();
+}
+
+export async function createDesktopDocxDocument(bridge: unknown): Promise<DesktopLoadPayload | null> {
+  const desktop = bridge as DesktopRuntimeBridge;
+  if (!desktop.createNewDocxDocumentAsync) return null;
+  return desktop.createNewDocxDocumentAsync();
 }
 
 async function handleDesktopCloseRequest(

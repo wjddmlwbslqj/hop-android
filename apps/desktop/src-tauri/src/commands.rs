@@ -141,6 +141,42 @@ pub fn commit_staged_hwp_save(
 }
 
 #[tauri::command]
+pub fn prepare_staged_docx_save(app: AppHandle, target_path: String) -> Result<String, String> {
+    prepare_staged_file(
+        &app,
+        PathBuf::from(target_path),
+        ensure_docx_target_path,
+        staged_docx_save_path,
+    )
+}
+
+#[tauri::command]
+pub fn commit_staged_docx_save(
+    app: AppHandle,
+    doc_id: String,
+    staged_path: String,
+    target_path: String,
+    expected_revision: Option<u64>,
+    allow_external_overwrite: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<SaveResult, String> {
+    let target_path = PathBuf::from(target_path);
+    let result = state
+        .sessions
+        .lock()
+        .map_err(|_| crate::ui_text::text("session.lockFailed").to_string())?
+        .commit_staged_docx_save(
+            &doc_id,
+            PathBuf::from(staged_path),
+            target_path.clone(),
+            expected_revision,
+            allow_external_overwrite.unwrap_or(false),
+        )?;
+    let _ = recent_documents::record_document(&app, &target_path);
+    Ok(result)
+}
+
+#[tauri::command]
 pub fn list_recent_documents(app: AppHandle) -> Result<Vec<RecentDocument>, String> {
     recent_documents::list_documents(&app)
 }
@@ -195,6 +231,9 @@ fn note_platform_recent_document(_app: &AppHandle, _path: &Path) -> Result<(), S
 pub fn render_document_preview(path: String) -> Result<String, String> {
     let path = PathBuf::from(path);
     ensure_document_open_path(&path)?;
+    if DocumentFormat::from_path(&path)? == DocumentFormat::Docx {
+        return Ok(String::new());
+    }
     let bytes = std::fs::read(&path)
         .map_err(|e| crate::ui_text::text_with("preview.readFailed", &[&path.display(), &e]))?;
     let core = editable_core_from_bytes(
@@ -431,11 +470,27 @@ fn ensure_hwp_target_path(path: &Path) -> Result<(), String> {
     if format == DocumentFormat::Hwpx {
         return Err(crate::ui_text::text("save.hwpxTarget").to_string());
     }
+    if format == DocumentFormat::Docx {
+        return Err(crate::ui_text::text("save.docxTarget").to_string());
+    }
     Ok(())
 }
 
 fn staged_hwp_save_path(target_path: &Path) -> Result<PathBuf, String> {
     staged_sibling_path(target_path, ".hop-save-", ".tmp")
+}
+
+fn ensure_docx_target_path(path: &Path) -> Result<(), String> {
+    ensure_target_parent(path, crate::ui_text::text("path.saveContext"))?;
+    let format = DocumentFormat::from_path(path)?;
+    if format != DocumentFormat::Docx {
+        return Err(crate::ui_text::text("save.docxInvalid").to_string());
+    }
+    Ok(())
+}
+
+fn staged_docx_save_path(target_path: &Path) -> Result<PathBuf, String> {
+    staged_sibling_path(target_path, ".hop-docx-save-", ".tmp")
 }
 
 fn ensure_pdf_target_path(path: &Path) -> Result<(), String> {
@@ -616,5 +671,24 @@ mod tests {
                 .and_then(|extension| extension.to_str()),
             Some("hwp")
         );
+    }
+
+    #[test]
+    fn ensure_docx_target_path_accepts_docx_and_ensure_hwp_rejects_docx() {
+        let dir = tempfile::tempdir().unwrap();
+        let docx = dir.path().join("saved.docx");
+        assert!(ensure_docx_target_path(&docx).is_ok());
+        assert!(ensure_docx_target_path(&dir.path().join("saved.hwp")).is_err());
+
+        let err = ensure_hwp_target_path(&docx).unwrap_err();
+        assert!(err.contains("DOCX 경로에는 HWP 바이트를 저장할 수 없습니다"));
+
+        let staged_path = staged_docx_save_path(&docx).unwrap();
+        assert_eq!(staged_path.parent(), docx.parent());
+        assert!(staged_path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("saved.docx.hop-docx-save-"));
     }
 }

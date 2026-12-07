@@ -1,11 +1,12 @@
 import type { DocumentInfo, EventBus } from '@/upstream/core';
+import type { DocumentFormat } from './document-files';
 
 export interface DocumentTabEntry {
   id: string;
   docId: string | null;
   title: string;
   sourcePath: string | null;
-  format: 'hwp' | 'hwpx';
+  format: DocumentFormat;
   dirty: boolean;
   bytes: Uint8Array | null;
   docInfo: DocumentInfo;
@@ -14,9 +15,10 @@ export interface DocumentTabEntry {
 export interface DocumentTabHost {
   exportHwpBytes(): Uint8Array;
   restoreTabDocument(tab: DocumentTabEntry): Promise<void>;
-  createBlankTabDocument(): Promise<{
+  createBlankTabDocument(format?: DocumentFormat): Promise<{
     title: string;
     docId?: string | null;
+    format?: DocumentFormat;
     bytes: Uint8Array | null;
     docInfo: DocumentInfo;
   } | null>;
@@ -138,18 +140,19 @@ export class DocumentTabManager {
     }
   }
 
-  async createNewTab(): Promise<void> {
+  async createNewTab(format?: DocumentFormat): Promise<void> {
     if (this.switching) return;
     this.switching = true;
     try {
       this.snapshotCurrentTabBytes();
-      const created = await this.host.createBlankTabDocument();
+      const targetFormat = format ?? this.getActiveTab()?.format ?? 'hwp';
+      const created = await this.host.createBlankTabDocument(targetFormat);
       if (!created) return;
       this.upsertActiveDocument({
         docId: created.docId ?? null,
         title: created.title,
         sourcePath: null,
-        format: 'hwp',
+        format: created.format ?? targetFormat,
         dirty: false,
         bytes: created.bytes,
         docInfo: created.docInfo,
@@ -183,6 +186,7 @@ export class DocumentTabManager {
       item.className = `hop-doc-tab${tab.id === this.activeTabId ? ' is-active' : ''}`;
       item.setAttribute('role', 'tab');
       item.setAttribute('aria-selected', String(tab.id === this.activeTabId));
+      item.setAttribute('data-format', tab.format);
       item.title = tab.sourcePath ?? tab.title;
 
       const label = document.createElement('span');
@@ -199,11 +203,16 @@ export class DocumentTabManager {
         void this.closeTab(tab.id);
       });
 
+      const badge = document.createElement('span');
+      badge.className = 'hop-doc-tab-badge';
+      badge.setAttribute('data-format', tab.format);
+      badge.textContent = tab.format.toUpperCase();
+
       item.addEventListener('click', () => {
         void this.activateTab(tab.id);
       });
 
-      item.append(label, closeBtn);
+      item.append(label, closeBtn, badge);
       bar.appendChild(item);
     }
 

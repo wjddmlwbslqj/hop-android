@@ -1,14 +1,25 @@
 import type { DocumentInfo, WasmBridge } from '@/upstream/core';
 import { showHwpPasswordDialog } from '@/upstream/ui';
+import { isDocxBytes, loadDocxIntoWasm, type DocxWasmTarget } from './docx';
 import { t } from '../hop-i18n';
 
-type DocumentLoader = Pick<WasmBridge, 'loadDocument' | 'loadDocumentWithPassword' | 'getDocumentInfo'>;
+type DocumentLoader = Pick<WasmBridge, 'loadDocument' | 'loadDocumentWithPassword' | 'getDocumentInfo'> &
+  Partial<Pick<WasmBridge, 'createNewDocument'>> & {
+    fileName?: string;
+  };
 
 // Upstream's open orchestration is private to its main.ts. Keep this adapter
-// limited to password prompting; filesystem and session ownership stay native.
+// limited to DOCX detection + password prompting; filesystem and session ownership stay native.
 export async function loadDocumentForOpen(
   wasm: DocumentLoader, bytes: Uint8Array, fileName: string,
 ): Promise<DocumentInfo | null> {
+  if (await isDocxBytes(bytes)) {
+    if (typeof wasm.createNewDocument !== 'function') {
+      throw new Error(t('hop.status.engineInitFailed', { error: 'missing createNewDocument' }));
+    }
+    return loadDocxIntoWasm(wasm as unknown as DocxWasmTarget, bytes, fileName);
+  }
+
   try {
     return wasm.loadDocument(bytes, fileName);
   } catch (error) {

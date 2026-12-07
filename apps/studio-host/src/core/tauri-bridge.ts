@@ -10,12 +10,18 @@ import {
   printWebViewOnAndroid,
   resolveAndroidDisplayName,
 } from './android-bridge';
+import { detectDocumentFormatFromName, type DocumentFormat } from './document-files';
+import {
+  createBlankDocxDocument,
+  exportWasmToDocx,
+  isDocxBytes,
+  type DocxExportWasm,
+  type DocxWasmTarget,
+} from './docx';
 import { loadDocumentForOpen } from './document-open';
 import { detectDesktopPlatform } from './platform';
 import { beginLoadingOverlay, yieldToNextPaint } from '../ui/loading-overlay';
 import { t } from '../hop-i18n';
-
-type DocumentFormat = 'hwp' | 'hwpx';
 
 interface NativeOpenResult {
   docId: string;
@@ -100,9 +106,11 @@ export interface DesktopBridgeApi {
   openDocumentByPath(path: string, options?: OpenDocumentOptions): Promise<DesktopLoadPayload | null>;
   takePendingOpenPaths(): Promise<string[]>;
   createNewDocumentAsync(): Promise<DesktopLoadPayload | null>;
+  createNewDocxDocumentAsync(): Promise<DesktopLoadPayload | null>;
   createNewWindow(): Promise<string>;
   saveDocumentFromCommand(): Promise<DesktopSaveResult | null>;
   saveDocumentAsFromCommand(): Promise<DesktopSaveResult | null>;
+  saveDocumentAsFormatFromCommand(format: 'hwp' | 'docx'): Promise<DesktopSaveResult | null>;
   exportPdfFromCommand(): Promise<string | null>;
   printCurrentWebview(): Promise<void>;
   destroyCurrentWindow(): Promise<void>;
@@ -151,7 +159,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
           ? { multiple: false }
           : {
               multiple: false,
-              filters: [{ name: t('hop.save.filterHwpHwpx'), extensions: ['hwp', 'hwpx'] }],
+              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx'] }],
             },
       );
       if (!selected || Array.isArray(selected)) return null;
@@ -198,7 +206,11 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
           await this.closeNativeDocument(result.docId);
           return null;
         }
-        this.applyNativeOpenResult(result, this.normalizedSourceFormat(super.getSourceFormat()));
+        const openedFormat: DocumentFormat =
+          result.format === 'docx' || (await isDocxBytes(bytes))
+            ? 'docx'
+            : this.normalizedSourceFormat(super.getSourceFormat());
+        this.applyNativeOpenResult(result, openedFormat);
         await this.noteFinderRecentDocument(normalizedPath);
         await this.recordRecentDocument(normalizedPath);
         await this.closeReplacedDocument(previousDocId, result.docId);
@@ -243,6 +255,30 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     }
   }
 
+  async createNewDocxDocumentAsync(): Promise<DesktopLoadPayload | null> {
+    return this.withDocumentOperation(() => this.createDocxDocument());
+  }
+
+  private async createDocxDocument(): Promise<DesktopLoadPayload | null> {
+    if (!(await this.confirmReadyForDocumentReplacement())) return null;
+
+    const result = await this.invoke<NativeOpenResult>('create_document');
+    const previousDocId = this.docId;
+    try {
+      const docxTitle = t('hop.window.untitledDocx');
+      const info = createBlankDocxDocument(this as unknown as DocxWasmTarget, docxTitle);
+      this.applyNativeOpenResult({ ...result, fileName: docxTitle, format: 'docx' }, 'docx');
+      await this.closeReplacedDocument(previousDocId, result.docId);
+      return {
+        docInfo: info,
+        message: t('ui.sbMessage.filePages', { p1: docxTitle, p2: info.pageCount }),
+      };
+    } catch (error) {
+      await this.closeNativeDocument(result.docId);
+      throw error;
+    }
+  }
+
   async createNewWindow(): Promise<string> {
     return this.invoke<string>('create_editor_window');
   }
@@ -260,18 +296,32 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     if (this.requiresPasswordForSave) {
       throw new Error(t('hop.save.encryptedInPlace'));
     }
+    if (this.sourceFormat === 'docx') {
+      if (!this.sourcePath) {
+        return this.saveDocumentAs('docx');
+      }
+      if (this.isContentUri(this.sourcePath) || this.isAndroidContentDoc(docId)) {
+        try {
+          return await this.saveDocxToContentUri(docId, this.sourcePath);
+        } catch (error) {
+          console.warn('[TauriBridge] Direct content:// DOCX overwrite failed, falling back to Save As:', error);
+          return this.saveDocumentAs('docx');
+        }
+      }
+      return this.saveDocxThroughStaging(docId, null);
+    }
     if (!this.sourcePath) {
-      return this.saveDocumentAs();
+      return this.saveDocumentAs('hwp');
     }
     if (this.sourceFormat === 'hwpx') {
-      return this.saveDocumentAs();
+      return this.saveDocumentAs('hwp');
     }
     if (this.isContentUri(this.sourcePath) || this.isAndroidContentDoc(docId)) {
       try {
         return await this.saveHwpToContentUri(docId, this.sourcePath);
       } catch (error) {
         console.warn('[TauriBridge] Direct content:// overwrite failed, falling back to Save As:', error);
-        return this.saveDocumentAs();
+        return this.saveDocumentAs('hwp');
       }
     }
     return this.saveHwpThroughStaging(docId, null);
@@ -281,8 +331,35 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return this.withDocumentOperation(() => this.saveDocumentAs());
   }
 
-  private async saveDocumentAs(): Promise<DesktopSaveResult | null> {
+  async saveDocumentAsFormatFromCommand(format: 'hwp' | 'docx'): Promise<DesktopSaveResult | null> {
+    return this.withDocumentOperation(() => this.saveDocumentAs(format));
+  }
+
+  private async saveDocumentAs(preferredFormat?: 'hwp' | 'docx'): Promise<DesktopSaveResult | null> {
     const docId = this.ensureDocumentLoaded();
+    const targetFormat = preferredFormat ?? (this.sourceFormat === 'docx' ? 'docx' : 'hwp');
+    if (targetFormat === 'docx') {
+      const targetPath = await this.selectSavePath(
+        this.suggestedDocxName(),
+        t('hop.save.filterDocx'),
+        ['docx'],
+      );
+      if (!targetPath) return null;
+      if (this.requiresPasswordForSave) {
+        const { message } = await import('@tauri-apps/plugin-dialog');
+        const saveWithoutPassword = t('dialog.saveAs.plaintextButton.text');
+        const choice = await message(t('hop.save.withoutPasswordPrompt'), {
+          title: saveWithoutPassword, kind: 'warning',
+          buttons: { ok: saveWithoutPassword, cancel: t('hop.common.cancel') },
+        });
+        if (choice !== saveWithoutPassword && choice !== 'Ok') return null;
+      }
+      if (this.isContentUri(targetPath) || this.isAndroidContentDoc(docId)) {
+        return this.saveDocxToContentUri(docId, targetPath);
+      }
+      return this.saveDocxThroughStaging(docId, this.withExtension(targetPath, 'docx'));
+    }
+
     const targetPath = await this.selectSavePath(this.suggestedHwpName(), t('hop.save.filterHwp'), ['hwp']);
     if (!targetPath) return null;
     if (this.requiresPasswordForSave) {
@@ -366,6 +443,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   async renderDocumentPreview(path: string): Promise<string> {
     if (this.isAndroidPlatform() || this.isContentUri(path)) return '';
+    if (detectDocumentFormatFromName(path) === 'docx') return '';
     return this.invoke<string>('render_document_preview', { path });
   }
 
@@ -548,6 +626,36 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     }
   }
 
+  private async saveDocxThroughStaging(
+    docId: string,
+    targetPath: string | null,
+  ): Promise<DesktopSaveResult | null> {
+    const finalPath = targetPath ?? this.sourcePath;
+    if (!finalPath) throw new Error(t('hop.save.needsPath'));
+
+    const allowExternalOverwrite = await this.confirmExternalOverwriteIfNeeded(docId, finalPath);
+    if (allowExternalOverwrite === null) return null;
+
+    const stagedPath = await this.invoke<string>('prepare_staged_docx_save', { targetPath: finalPath });
+    try {
+      const docxBytes = await exportWasmToDocx(this as unknown as DocxExportWasm);
+      await writeFileInChunks(stagedPath, docxBytes);
+      const result = await this.invoke<DesktopSaveResult>('commit_staged_docx_save', {
+        docId,
+        stagedPath,
+        targetPath: finalPath,
+        expectedRevision: this.revision,
+        allowExternalOverwrite,
+      });
+      this.applyNativeSaveResult(result);
+      this.requiresPasswordForSave = false;
+      await this.noteFinderRecentDocument(finalPath);
+      return result;
+    } finally {
+      await remove(stagedPath).catch(() => undefined);
+    }
+  }
+
   private async confirmExternalOverwriteIfNeeded(
     docId: string,
     targetPath: string | null,
@@ -602,7 +710,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   private async saveCurrentDocumentForSafety(): Promise<DesktopSaveResult | null> {
     if (this.sourceFormat === 'hwpx' || this.requiresPasswordForSave) {
-      return this.saveDocumentAs();
+      return this.saveDocumentAs('hwp');
     }
     return this.saveDocument();
   }
@@ -756,7 +864,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       }
     })();
     const lastSegment = decoded.split(/[/:]/).filter(Boolean).pop() || '';
-    if (/\.(hwp|hwpx)$/i.test(lastSegment)) {
+    if (/\.(hwp|hwpx|docx)$/i.test(lastSegment)) {
       return lastSegment;
     }
     return 'document.hwp';
@@ -786,7 +894,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     }
     this.docId = `android-${Date.now()}`;
     this.sourcePath = uri;
-    this.sourceFormat = this.normalizedSourceFormat(super.getSourceFormat());
+    this.sourceFormat =
+      (await isDocxBytes(bytes)) || detectDocumentFormatFromName(fileName) === 'docx'
+        ? 'docx'
+        : this.normalizedSourceFormat(super.getSourceFormat());
     this.revision = 0;
     this.dirty = false;
     this.fileName = fileName;
@@ -834,7 +945,35 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     };
   }
 
+  private async saveDocxToContentUri(
+    docId: string,
+    targetUri: string,
+  ): Promise<DesktopSaveResult> {
+    const bytes = await exportWasmToDocx(this as unknown as DocxExportWasm);
+    await writeFile(targetUri, bytes);
+    this.docId = docId;
+    this.sourcePath = targetUri;
+    this.sourceFormat = 'docx';
+    this.revision += 1;
+    this.dirty = false;
+    this.requiresPasswordForSave = false;
+    this.fileName =
+      resolveAndroidDisplayName(targetUri) || this.extractFileNameFromUri(targetUri);
+    this.updateDocumentTitle();
+    const cachePath = cacheRecentDocumentAsyncOnAndroid(targetUri, this.fileName);
+    await this.recordRecentDocument(targetUri, this.fileName, cachePath);
+    return {
+      docId: this.docId,
+      sourcePath: this.sourcePath,
+      format: 'docx',
+      revision: this.revision,
+      dirty: false,
+      warnings: [],
+    };
+  }
+
   private normalizedSourceFormat(value: string): DocumentFormat {
+    if (value === 'docx') return 'docx';
     return value === 'hwpx' ? 'hwpx' : 'hwp';
   }
 
@@ -861,12 +1000,17 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   private suggestedHwpName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx)$/i, '') || 'document';
     return `${name}.hwp`;
   }
 
+  private suggestedDocxName(): string {
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx)$/i, '') || 'document';
+    return `${name}.docx`;
+  }
+
   private suggestedPdfName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx)$/i, '') || 'document';
     return `${name}.pdf`;
   }
 

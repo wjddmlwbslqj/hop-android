@@ -15,6 +15,7 @@ use uuid::Uuid;
 pub enum DocumentFormat {
     Hwp,
     Hwpx,
+    Docx,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -203,6 +204,9 @@ impl DocumentSessionManager {
         if format == DocumentFormat::Hwpx {
             return Err(crate::ui_text::text("save.hwpxTarget").to_string());
         }
+        if format == DocumentFormat::Docx {
+            return Err(crate::ui_text::text("save.docxTarget").to_string());
+        }
         let bytes = std::fs::read(&staged_path).map_err(|e| {
             crate::ui_text::text_with("save.stagingReadFailed", &[&staged_path.display(), &e])
         })?;
@@ -212,6 +216,34 @@ impl DocumentSessionManager {
             crate::ui_text::text("save.convertFailed"),
         )?;
         session.finish_hwp_save(target_path, &bytes, Some(core))?;
+        let _ = std::fs::remove_file(&staged_path);
+        Ok(session.save_result())
+    }
+
+    pub fn commit_staged_docx_save(
+        &mut self,
+        doc_id: &str,
+        staged_path: PathBuf,
+        target_path: PathBuf,
+        expected_revision: Option<u64>,
+        allow_external_overwrite: bool,
+    ) -> Result<SaveResult, String> {
+        let session = self.session_mut(doc_id)?;
+        session.check_revision(expected_revision)?;
+        if !allow_external_overwrite {
+            session.check_external_modification_for_path(&target_path)?;
+        }
+        let format = DocumentFormat::from_path(&target_path)?;
+        if format != DocumentFormat::Docx {
+            return Err(crate::ui_text::text("save.docxInvalid").to_string());
+        }
+        let bytes = std::fs::read(&staged_path).map_err(|e| {
+            crate::ui_text::text_with("save.stagingReadFailed", &[&staged_path.display(), &e])
+        })?;
+        if bytes.len() < 4 || &bytes[..4] != b"PK\x03\x04" {
+            return Err(crate::ui_text::text("save.docxInvalid").to_string());
+        }
+        session.finish_docx_save(target_path, &bytes)?;
         let _ = std::fs::remove_file(&staged_path);
         Ok(session.save_result())
     }
@@ -583,6 +615,18 @@ impl DocumentSession {
         Ok(())
     }
 
+    fn finish_docx_save(&mut self, target_path: PathBuf, bytes: &[u8]) -> Result<(), String> {
+        atomic_write(&target_path, bytes)?;
+        self.core = None;
+        self.source_path = Some(target_path);
+        self.source_format = DocumentFormat::Docx;
+        self.refresh_source_fingerprint_from_bytes(bytes)?;
+        self.revision += 1;
+        self.dirty = false;
+        self.page_svg_cache.clear();
+        Ok(())
+    }
+
     fn save_result(&self) -> SaveResult {
         SaveResult {
             doc_id: self.doc_id.clone(),
@@ -609,6 +653,7 @@ impl DocumentFormat {
         {
             "hwp" => Ok(Self::Hwp),
             "hwpx" => Ok(Self::Hwpx),
+            "docx" => Ok(Self::Docx),
             _ => Err(crate::ui_text::text_with(
                 "doc.unsupportedExtension",
                 &[&path.display()],
@@ -751,6 +796,10 @@ mod tests {
         assert_eq!(
             DocumentFormat::from_path(Path::new("a.HWPX")).unwrap(),
             DocumentFormat::Hwpx
+        );
+        assert_eq!(
+            DocumentFormat::from_path(Path::new("a.DOCX")).unwrap(),
+            DocumentFormat::Docx
         );
         assert!(DocumentFormat::from_path(Path::new("a.txt")).is_err());
     }
@@ -1030,6 +1079,44 @@ mod tests {
 
         assert!(error.contains("HWPX 경로에는 HWP 바이트를 저장할 수 없습니다"));
         assert!(staged_path.exists());
+    }
+
+    #[test]
+    fn commit_staged_docx_save_validates_zip_magic_and_updates_session() {
+        let mut manager = DocumentSessionManager::default();
+        let opened = manager.create_document().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let target_path = dir.path().join("saved.docx");
+
+        let invalid_staged = dir.path().join("bad.tmp");
+        std::fs::write(&invalid_staged, b"not a zip").unwrap();
+        let err = manager
+            .commit_staged_docx_save(
+                &opened.doc_id,
+                invalid_staged,
+                target_path.clone(),
+                Some(opened.revision),
+                false,
+            )
+            .unwrap_err();
+        assert!(err.contains("DOCX"));
+
+        let valid_staged = dir.path().join("good.tmp");
+        let zip_bytes = b"PK\x03\x04dummy-docx-zip";
+        std::fs::write(&valid_staged, zip_bytes).unwrap();
+        let result = manager
+            .commit_staged_docx_save(
+                &opened.doc_id,
+                valid_staged.clone(),
+                target_path.clone(),
+                Some(opened.revision),
+                false,
+            )
+            .unwrap();
+        assert_eq!(result.format, DocumentFormat::Docx);
+        assert_eq!(std::fs::read(&target_path).unwrap(), zip_bytes);
+        assert!(!valid_staged.exists());
+        assert_eq!(manager.session(&opened.doc_id).unwrap().source_format, DocumentFormat::Docx);
     }
 
     #[test]

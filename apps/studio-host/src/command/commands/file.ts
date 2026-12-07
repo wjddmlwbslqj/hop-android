@@ -1,5 +1,7 @@
 import { fileCommands as upstreamFileCommands } from '@/upstream/commands';
 import type { CommandDef, CommandServices } from '@/upstream/commands';
+import { detectDocumentFormatFromName } from '../../core/document-files';
+import { exportWasmToDocx, type DocxExportWasm } from '../../core/docx';
 import type { DesktopBridgeApi } from '@/core/tauri-bridge';
 import { detectDesktopPlatform } from '@/core/platform';
 import { openPrintDialog } from '@/ui/print-dialog';
@@ -15,7 +17,9 @@ type DesktopFileBridge = Pick<
   | 'saveDocumentAsFromCommand'
   | 'exportPdfFromCommand'
   | 'printCurrentWebview'
->;
+> & {
+  saveDocumentAsFormatFromCommand?: DesktopBridgeApi['saveDocumentAsFormatFromCommand'];
+};
 
 type DesktopRecentBridge = Pick<
   DesktopBridgeApi,
@@ -61,6 +65,42 @@ function recentBridge(wasm: unknown): DesktopRecentBridge | null {
     : null;
 }
 
+function isDocxActive(wasm: unknown): boolean {
+  if (!wasm || typeof wasm !== 'object') return false;
+  const candidate = wasm as { getSourceFormat?: () => string; fileName?: string };
+  return candidate.getSourceFormat?.() === 'docx'
+    || detectDocumentFormatFromName(candidate.fileName ?? '') === 'docx';
+}
+
+function suggestedFileNameForFormat(wasm: unknown, targetExt: 'hwp' | 'docx'): string {
+  const raw = (wasm as { fileName?: string } | null | undefined)?.fileName?.trim() || 'document';
+  const base = raw.replace(/\.(hwp|hwpx|docx)$/i, '') || 'document';
+  return `${base}.${targetExt}`;
+}
+
+function triggerBlobDownload(bytes: Uint8Array, fileName: string, mime: string): void {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function saveDocxInBrowser(services: CommandServices): Promise<void> {
+  const bytes = await exportWasmToDocx(services.wasm as unknown as DocxExportWasm);
+  triggerBlobDownload(
+    bytes,
+    suggestedFileNameForFormat(services.wasm, 'docx'),
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  );
+  (services as { documentState?: { markClean?: (reason: string) => void } }).documentState?.markClean?.('save');
+  emitStatus(services, t('hop.status.saved'));
+}
+
 function upstream(id: string): CommandDef {
   const command = upstreamById.get(id);
   if (!command) throw new Error(`Upstream file command is missing: ${id}`);
@@ -99,7 +139,17 @@ async function runDesktopAction(
 const desktopCommands = new Map<string, CommandDef>([
   ['file:open', withDesktopOverride('file:open', async (services) => {
     const desktop = desktopBridge(services.wasm);
-    if (!desktop) return upstream('file:open').execute(services);
+    if (!desktop) {
+      const fileInput = typeof document !== 'undefined'
+        ? document.getElementById('file-input') as HTMLInputElement | null
+        : null;
+      if (fileInput && typeof fileInput.click === 'function') {
+        fileInput.accept = '.hwp,.hwpx,.docx';
+        fileInput.click();
+        return;
+      }
+      return upstream('file:open').execute(services);
+    }
 
     await runDesktopAction(services, t('hop.action.openFile'), async () => {
       services.eventBus.emit('before-document-replace');
@@ -151,7 +201,13 @@ const desktopCommands = new Map<string, CommandDef>([
   })],
   ['file:save', withDesktopOverride('file:save', async (services) => {
     const desktop = desktopBridge(services.wasm);
-    if (!desktop) return upstream('file:save').execute(services);
+    if (!desktop) {
+      if (isDocxActive(services.wasm)) {
+        await runDesktopAction(services, t('command.file.save.label'), () => saveDocxInBrowser(services));
+        return;
+      }
+      return upstream('file:save').execute(services);
+    }
 
     await runDesktopAction(services, t('command.file.save.label'), async () => {
       emitStatus(services, t('hop.status.saving'));
@@ -164,7 +220,13 @@ const desktopCommands = new Map<string, CommandDef>([
   })],
   ['file:save-as', withDesktopOverride('file:save-as', async (services) => {
     const desktop = desktopBridge(services.wasm);
-    if (!desktop) return upstream('file:save-as').execute(services);
+    if (!desktop) {
+      if (isDocxActive(services.wasm)) {
+        await runDesktopAction(services, t('command.file.saveAs.registryLabel'), () => saveDocxInBrowser(services));
+        return;
+      }
+      return upstream('file:save-as').execute(services);
+    }
 
     await runDesktopAction(services, t('command.file.saveAs.registryLabel'), async () => {
       emitStatus(services, t('hop.status.savingAs'));
@@ -204,6 +266,80 @@ async function runPrintableDialog(
 }
 
 const hopOnlyCommands: CommandDef[] = [
+  {
+    id: 'file:new-docx',
+    label: t('hop.menu.newDocx'),
+    execute(services) {
+      services.eventBus.emit('create-new-docx-document');
+    },
+  },
+  {
+    id: 'file:save-as-docx',
+    label: t('hop.menu.saveAsDocx'),
+    canExecute: (ctx) => ctx.hasDocument,
+    async execute(services) {
+      const desktop = desktopBridge(services.wasm);
+      if (desktop?.saveDocumentAsFormatFromCommand) {
+        await runDesktopAction(services, t('hop.menu.saveAsDocx'), async () => {
+          emitStatus(services, t('hop.status.savingAs'));
+          const result = await desktop.saveDocumentAsFormatFromCommand!('docx');
+          if (result) {
+            services.eventBus.emit('desktop-document-saved', result);
+            emitStatus(services, t('hop.status.saved'));
+          }
+        });
+        return;
+      }
+      if (desktop) {
+        await runDesktopAction(services, t('hop.menu.saveAsDocx'), async () => {
+          emitStatus(services, t('hop.status.savingAs'));
+          const result = await desktop.saveDocumentAsFromCommand();
+          if (result) {
+            services.eventBus.emit('desktop-document-saved', result);
+            emitStatus(services, t('hop.status.saved'));
+          }
+        });
+        return;
+      }
+      await runDesktopAction(services, t('hop.menu.saveAsDocx'), () => saveDocxInBrowser(services));
+    },
+  },
+  {
+    id: 'file:save-as-hwp',
+    label: t('hop.menu.saveAsHwp'),
+    canExecute: (ctx) => ctx.hasDocument,
+    async execute(services) {
+      const desktop = desktopBridge(services.wasm);
+      if (desktop?.saveDocumentAsFormatFromCommand) {
+        await runDesktopAction(services, t('hop.menu.saveAsHwp'), async () => {
+          emitStatus(services, t('hop.status.savingAs'));
+          const result = await desktop.saveDocumentAsFormatFromCommand!('hwp');
+          if (result) {
+            services.eventBus.emit('desktop-document-saved', result);
+            emitStatus(services, t('hop.status.saved'));
+          }
+        });
+        return;
+      }
+      if (desktop) {
+        await runDesktopAction(services, t('hop.menu.saveAsHwp'), async () => {
+          emitStatus(services, t('hop.status.savingAs'));
+          const result = await desktop.saveDocumentAsFromCommand();
+          if (result) {
+            services.eventBus.emit('desktop-document-saved', result);
+            emitStatus(services, t('hop.status.saved'));
+          }
+        });
+        return;
+      }
+      await runDesktopAction(services, t('hop.menu.saveAsHwp'), async () => {
+        const bytes = (services.wasm as { exportHwp(): Uint8Array }).exportHwp();
+        triggerBlobDownload(bytes, suggestedFileNameForFormat(services.wasm, 'hwp'), 'application/x-hwp');
+        (services as { documentState?: { markClean?: (reason: string) => void } }).documentState?.markClean?.('save');
+        emitStatus(services, t('hop.status.saved'));
+      });
+    },
+  },
   {
     id: 'file:new-window',
     label: t('hop.menu.newWindow'),

@@ -385,3 +385,117 @@ describe('DocumentTabManager', () => {
     expect(exportHwpBytes).toHaveBeenCalledTimes(1);
   });
 });
+
+import { afterEach as afterEachDocxTab, beforeEach as beforeEachDocxTab, describe as describeDocxTab, expect as expectDocxTab, it as itDocxTab, vi as viDocxTab } from 'vitest';
+import { DocumentTabManager as DocxTabManager } from './document-tabs';
+import type { DocumentFormat as DocxTabFormat } from './document-files';
+
+interface TabFakeEl {
+  tagName: string;
+  id: string;
+  className: string;
+  type: string;
+  title: string;
+  textContent: string;
+  attrs: Record<string, string>;
+  children: TabFakeEl[];
+  setAttribute(k: string, v: string): void;
+  getAttribute(k: string): string | null;
+  insertBefore(node: TabFakeEl, ref: TabFakeEl | null): TabFakeEl;
+  appendChild(node: TabFakeEl): TabFakeEl;
+  replaceChildren(...nodes: TabFakeEl[]): void;
+  append(...nodes: TabFakeEl[]): void;
+  addEventListener(type: string, fn: (event?: unknown) => void): void;
+}
+
+function makeTabFakeEl(tagName: string): TabFakeEl {
+  const el: TabFakeEl = {
+    tagName,
+    id: '',
+    className: '',
+    type: '',
+    title: '',
+    textContent: '',
+    attrs: {},
+    children: [],
+    setAttribute(k, v) {
+      el.attrs[k] = v;
+    },
+    getAttribute(k) {
+      return el.attrs[k] ?? null;
+    },
+    insertBefore(node, ref) {
+      const idx = ref ? el.children.indexOf(ref) : -1;
+      if (idx === -1) el.children.push(node);
+      else el.children.splice(idx, 0, node);
+      return node;
+    },
+    appendChild(node) {
+      el.children.push(node);
+      return node;
+    },
+    replaceChildren(...nodes) {
+      el.children = [...nodes];
+    },
+    append(...nodes) {
+      el.children.push(...nodes);
+    },
+    addEventListener() {},
+  };
+  return el;
+}
+
+describeDocxTab('DocumentTabManager DOCX badge & format preservation', () => {
+  const prevDocument = globalThis.document;
+
+  beforeEachDocxTab(() => {
+    (globalThis as unknown as { document: { createElement(tag: string): TabFakeEl } }).document = {
+      createElement: (tag: string) => makeTabFakeEl(tag),
+    };
+  });
+
+  afterEachDocxTab(() => {
+    (globalThis as unknown as { document: typeof prevDocument }).document = prevDocument;
+  });
+
+  itDocxTab('renders .hop-doc-tab-badge with data-format="docx" and creates new docx tabs via createNewTab("docx")', async () => {
+    const info = {
+      version: '5.0',
+      pageCount: 1,
+      sectionCount: 1,
+      encrypted: false,
+      fallbackFont: '맑은 고딕',
+      fontsUsed: [],
+    };
+    const createBlankTabDocument = viDocxTab.fn(async (format?: DocxTabFormat) => ({
+      title: format === 'docx' ? '제목 없음.docx' : '새 문서.hwp',
+      docId: null,
+      format: format ?? 'hwp',
+      bytes: new Uint8Array([1, 2, 3]),
+      docInfo: info,
+    }));
+    const eventBus = { emit: viDocxTab.fn(), on: viDocxTab.fn(), off: viDocxTab.fn() } as never;
+    const manager = new DocxTabManager(eventBus, {
+      exportHwpBytes: () => new Uint8Array([1, 2, 3]),
+      restoreTabDocument: viDocxTab.fn(async () => {}),
+      createBlankTabDocument,
+      openFileInNewTab: viDocxTab.fn(async () => {}),
+      onAllTabsClosed: viDocxTab.fn(async () => {}),
+    });
+
+    const parent = makeTabFakeEl('div');
+    manager.mount(parent as unknown as HTMLElement, null);
+    await manager.createNewTab('docx');
+
+    expectDocxTab(createBlankTabDocument).toHaveBeenCalledWith('docx');
+    expectDocxTab(manager.getActiveTab()?.format).toBe('docx');
+
+    const bar = parent.children[0];
+    const tabItem = bar.children[0];
+    expectDocxTab(tabItem.getAttribute('data-format')).toBe('docx');
+    const badge = tabItem.children[2];
+    expectDocxTab(badge.className).toBe('hop-doc-tab-badge');
+    expectDocxTab(badge.getAttribute('data-format')).toBe('docx');
+    expectDocxTab(badge.textContent).toBe('DOCX');
+  });
+});

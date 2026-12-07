@@ -29,13 +29,14 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use commands::{
     cancel_app_quit, check_external_modification, clear_recent_documents, close_document,
-    commit_staged_hwp_save, create_document, create_editor_window, desktop_platform,
-    destroy_current_window, export_pdf, export_pdf_from_hwp_path, init_ui_locale, list_local_fonts,
-    list_recent_documents, mark_document_dirty, mutate_document, note_finder_recent_document,
-    open_document_tracking, prepare_document_open, prepare_staged_hwp_pdf_export,
-    prepare_staged_hwp_save, print_webview, query_document, read_local_font,
-    read_recent_document_cache, record_recent_document, render_document_preview, render_page_svg,
-    reveal_in_folder, take_pending_open_paths,
+    commit_staged_docx_save, commit_staged_hwp_save, create_document, create_editor_window,
+    desktop_platform, destroy_current_window, export_pdf, export_pdf_from_hwp_path, init_ui_locale,
+    list_local_fonts, list_recent_documents, mark_document_dirty, mutate_document,
+    note_finder_recent_document, open_document_tracking, prepare_document_open,
+    prepare_staged_docx_save, prepare_staged_hwp_pdf_export, prepare_staged_hwp_save,
+    print_webview, query_document, read_local_font, read_recent_document_cache,
+    record_recent_document, render_document_preview, render_page_svg, reveal_in_folder,
+    take_pending_open_paths,
 };
 use state::AppState;
 use updates::{get_update_state, restart_to_apply_update, start_update_install};
@@ -113,6 +114,8 @@ pub fn run() {
             prepare_staged_hwp_pdf_export,
             prepare_staged_hwp_save,
             commit_staged_hwp_save,
+            prepare_staged_docx_save,
+            commit_staged_docx_save,
             check_external_modification,
             take_pending_open_paths,
             reveal_in_folder,
@@ -235,7 +238,7 @@ fn document_path_from_os_arg(arg: &OsStr, cwd: Option<&Path>) -> Option<String> 
 pub(crate) fn document_path_from_path(path: impl AsRef<Path>) -> Option<String> {
     let path = path.as_ref();
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if ext != "hwp" && ext != "hwpx" {
+    if ext != "hwp" && ext != "hwpx" && ext != "docx" {
         return None;
     }
     Some(path.to_string_lossy().to_string())
@@ -246,9 +249,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn document_path_from_path_accepts_hwp_and_hwpx_case_insensitively() {
+    fn document_path_from_path_accepts_hwp_hwpx_and_docx_case_insensitively() {
         assert!(document_path_from_path(PathBuf::from("/tmp/doc.hwp")).is_some());
         assert!(document_path_from_path(PathBuf::from("/tmp/doc.HWPX")).is_some());
+        assert!(document_path_from_path(PathBuf::from("/tmp/doc.DOCX")).is_some());
     }
 
     #[test]

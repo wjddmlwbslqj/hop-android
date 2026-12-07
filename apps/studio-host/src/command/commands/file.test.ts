@@ -190,14 +190,16 @@ describe('file command desktop overrides', () => {
     expect(command('file:export-pdf').shortcutLabel).toBeUndefined();
   });
 
-  it('does not auto-adopt browser-only save and PDF commands', () => {
+  it('does not auto-adopt browser-only save and PDF commands while providing HOP format conversions', () => {
     for (const id of [
-      'file:save-as-hwp',
       'file:save-as-hwpx',
       'file:print-to-pdf',
       'file:export-html',
       'file:export-doc',
     ]) expect(fileCommands.map((command) => command.id)).not.toContain(id);
+    expect(command('file:save-as-hwp').label).toBe('HWP로 저장...');
+    expect(command('file:save-as-docx').label).toBe('DOCX로 저장...');
+    expect(command('file:new-docx').label).toBe('새 Word(DOCX) 문서');
   });
 
   it('opens a selected recent document through the desktop bridge', async () => {
@@ -311,6 +313,45 @@ describe('file command desktop overrides', () => {
     );
     expect(printCurrentWebview).toHaveBeenCalledOnce();
     expect(exportPdfFromCommand).not.toHaveBeenCalled();
+  });
+
+  it('sets .hwp,.hwpx,.docx accept and clicks #file-input for browser file:open', async () => {
+    const click = vi.fn();
+    const input = { accept: '.hwp,.hwpx', click };
+    (globalThis as { document?: unknown }).document = {
+      getElementById: vi.fn((id: string) => (id === 'file-input' ? input : { textContent: 'ready' })),
+    };
+
+    await command('file:open').execute(services({ wasm: {} }) as never);
+
+    expect(input.accept).toBe('.hwp,.hwpx,.docx');
+    expect(click).toHaveBeenCalledOnce();
+    expect(upstreamOpen).not.toHaveBeenCalled();
+  });
+
+  it('emits create-new-docx-document on file:new-docx', async () => {
+    const eventBus = { emit: vi.fn() };
+    await command('file:new-docx').execute(services({ wasm: {}, eventBus }) as never);
+    expect(eventBus.emit).toHaveBeenCalledWith('create-new-docx-document');
+  });
+
+  it('routes file:save-as-docx and file:save-as-hwp through desktop bridge format conversion', async () => {
+    const eventBus = { emit: vi.fn() };
+    const savedDocx = { docId: 'd1', sourcePath: '/tmp/a.docx', format: 'docx', revision: 2, dirty: false, warnings: [] };
+    const savedHwp = { docId: 'd1', sourcePath: '/tmp/a.hwp', format: 'hwp', revision: 3, dirty: false, warnings: [] };
+    const saveDocumentAsFormatFromCommand = vi.fn()
+      .mockResolvedValueOnce(savedDocx)
+      .mockResolvedValueOnce(savedHwp);
+    const wasm = desktopBridge({ saveDocumentAsFormatFromCommand });
+
+    await command('file:save-as-docx').execute(services({ wasm, eventBus }) as never);
+    expect(saveDocumentAsFormatFromCommand).toHaveBeenNthCalledWith(1, 'docx');
+    expect(eventBus.emit).toHaveBeenCalledWith('desktop-document-saved', savedDocx);
+    expect(eventBus.emit).toHaveBeenCalledWith('desktop-status', '저장 완료');
+
+    await command('file:save-as-hwp').execute(services({ wasm, eventBus }) as never);
+    expect(saveDocumentAsFormatFromCommand).toHaveBeenNthCalledWith(2, 'hwp');
+    expect(eventBus.emit).toHaveBeenCalledWith('desktop-document-saved', savedHwp);
   });
 });
 

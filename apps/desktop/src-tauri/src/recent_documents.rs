@@ -259,11 +259,10 @@ fn extract_content_uri_file_name(uri: &str) -> String {
     let decoded = percent_decode_utf8(path_part);
     decoded
         .split(['/', ':'])
-        .filter(|segment| !segment.is_empty())
-        .next_back()
+        .rfind(|segment| !segment.is_empty())
         .filter(|segment| {
             let lower = segment.to_ascii_lowercase();
-            lower.ends_with(".hwp") || lower.ends_with(".hwpx")
+            lower.ends_with(".hwp") || lower.ends_with(".hwpx") || lower.ends_with(".docx")
         })
         .map(str::to_string)
         .unwrap_or_else(|| "document.hwp".to_string())
@@ -310,7 +309,7 @@ fn is_supported_document_path(path: &Path) -> bool {
             .and_then(|value| value.to_str())
             .map(|value| value.to_ascii_lowercase())
             .as_deref(),
-        Some("hwp" | "hwpx")
+        Some("hwp" | "hwpx" | "docx")
     )
 }
 
@@ -361,6 +360,23 @@ mod tests {
 
         assert!(!record_document_at(&store, &unsupported).unwrap());
         assert!(!store.exists());
+    }
+
+    #[test]
+    fn record_document_accepts_docx_and_extracts_docx_uri_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("recent.json");
+        let docx = dir.path().join("report.docx");
+        fs::write(&docx, b"PK\x03\x04").unwrap();
+
+        assert!(record_document_at(&store, &docx).unwrap());
+        let documents = list_documents_at(&store).unwrap();
+        assert_eq!(documents.len(), 1);
+        assert_eq!(documents[0].file_name, "report.docx");
+        assert_eq!(
+            extract_content_uri_file_name("content://authority/doc/contract.DOCX?foo=1"),
+            "contract.DOCX"
+        );
     }
 
     #[test]
