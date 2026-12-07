@@ -49,14 +49,9 @@ function copyViaHiddenTextarea(text: string, html: string): boolean {
 }
 
 export async function writeTextHtmlToClipboard(text: string, html: string): Promise<void> {
-  if (writeClipboardOnAndroid(text, html)) {
-    try {
-      await writeUpstreamTextHtmlToClipboard(text, html);
-    } catch {
-      return;
-    }
-    return;
-  }
+  // The native Android clip already holds text and HTML. Writing through the WebView clipboard as
+  // well could replace it with plain text (no ClipboardItem) and would delay cut's delete.
+  if (writeClipboardOnAndroid(text, html)) return;
   try {
     await writeUpstreamTextHtmlToClipboard(text, html);
   } catch (richClipboardError) {

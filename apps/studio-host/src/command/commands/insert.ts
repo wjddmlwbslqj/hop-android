@@ -5,12 +5,8 @@ import { detectDesktopPlatform } from '@/core/platform';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
 import { optimizeImageForDocument, type PreparedImage } from '../../core/image-optimizer';
 import { t } from '../../hop-i18n';
-import {
-  applyMixedObjectZOrder,
-  type ArrangeOperation,
-  type ArrangeTargetRef,
-  type ZOrderWasm,
-} from '../../host/z-order';
+import type { ArrangeTargetRef } from '../../host/z-order';
+import { canArrangeObject, executeArrangeCommand } from './arrange';
 
 interface CursorPositionLike {
   sectionIndex?: number;
@@ -285,55 +281,6 @@ function createOptimizedImageCommand(services: CommandServices): void {
   input.click();
 }
 
-function executeArrangeCommand(services: CommandServices, operation: ArrangeOperation): void {
-  const ih = services.getInputHandler() as ImageInputHandler | null;
-  if (!ih) return;
-  const picRef = ih.getSelectedPictureRef?.() ?? ih.cursor?.getSelectedPictureRef?.() ?? null;
-  const tableRef = !picRef && ih.cursor?.isInTableObjectSelection?.()
-    ? ih.cursor?.getSelectedTableRef?.() ?? null
-    : null;
-  const targetRef: ArrangeTargetRef | null = picRef
-    ?? (tableRef ? { sec: tableRef.sec, ppi: tableRef.ppi, ci: tableRef.ci, type: 'table', cellPath: tableRef.cellPath } : null);
-  if (!targetRef) return;
-
-  if (typeof ih.executeOperation === 'function') {
-    ih.executeOperation({
-      kind: 'snapshot',
-      operationType: 'changeZOrder',
-      operation: (opWasm) => {
-        applyMixedObjectZOrder(opWasm as unknown as ZOrderWasm, targetRef, operation);
-        return ih.cursor?.getPosition?.() ?? ih.getCursorPosition?.() ?? {
-          sectionIndex: targetRef.sec,
-          paragraphIndex: targetRef.ppi,
-          charOffset: 0,
-        };
-      },
-    });
-  } else {
-    applyMixedObjectZOrder(services.wasm as unknown as ZOrderWasm, targetRef, operation);
-  }
-
-  if (picRef) {
-    ih.cursor?.enterPictureObjectSelectionDirect?.(
-      picRef.sec,
-      picRef.ppi,
-      picRef.ci,
-      picRef.type,
-      undefined,
-      undefined,
-      picRef.headerFooter,
-      undefined,
-      picRef.cellPath,
-      undefined,
-      undefined,
-      picRef.pageIndex,
-    );
-    ih.renderPictureObjectSelection?.();
-  } else if (tableRef) {
-    ih.renderTableObjectSelection?.();
-  }
-}
-
 function overrideInsertCommand(
   id: string,
   execute: CommandDef['execute'],
@@ -349,9 +296,6 @@ function overrideInsertCommand(
     execute,
   };
 }
-
-const canArrangeObject = (ctx: ReturnType<CommandServices['getContext']>) =>
-  ctx.hasDocument && !ctx.isFormMode && (ctx.inPictureObjectSelection || ctx.inTableObjectSelection);
 
 const hopInsertCommands: CommandDef[] = [
   overrideInsertCommand('insert:image', (services) => createOptimizedImageCommand(services)),

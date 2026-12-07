@@ -8,12 +8,14 @@ import {
   writeTextHtmlToClipboard,
 } from '@/upstream/clipboard';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
-
-type CellPathEntry = {
-  controlIndex: number;
-  cellIndex: number;
-  cellParaIndex: number;
-};
+import {
+  buildTableBlockPayload,
+  buildWholeTablePayload,
+  groupCellsByRow,
+  readTableCells,
+  type CellPathEntry,
+  type TableLikeRef,
+} from './table-clipboard';
 
 type PictureLikeRef = {
   sec: number;
@@ -23,26 +25,11 @@ type PictureLikeRef = {
   cellPath?: CellPathEntry[];
 };
 
-type TableLikeRef = {
-  sec: number;
-  ppi: number;
-  ci: number;
-  cellPath?: CellPathEntry[];
-};
-
 type CellRange = {
   startRow: number;
   startCol: number;
   endRow: number;
   endCol: number;
-};
-
-type CellBbox = {
-  cellIdx: number;
-  row: number;
-  col: number;
-  rowSpan?: number;
-  colSpan?: number;
 };
 
 type HeaderFooterSelection = {
@@ -90,22 +77,8 @@ function overrideCommand(
   };
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function cellParaIndexOf(pos: DocumentPosition): number {
   return pos.cellParaIndex ?? pos.cellPath?.[pos.cellPath.length - 1]?.cellParaIndex ?? 0;
-}
-
-function withCellPathTarget(cellPath: CellPathEntry[], cellIndex: number, cellParaIndex = 0): CellPathEntry[] {
-  const head = cellPath.slice(0, -1);
-  const last = cellPath[cellPath.length - 1];
-  return [...head, { ...last, cellIndex, cellParaIndex }];
 }
 
 function copyCellSelectionToWasm(
@@ -215,62 +188,6 @@ function serializeSelection(selection: { start: DocumentPosition; end: DocumentP
   });
 }
 
-function readCellText(
-  wasm: Record<string, unknown>,
-  ctx: TableLikeRef,
-  cellIdx: number,
-): string {
-  const isNested = Boolean(ctx.cellPath && ctx.cellPath.length > 1);
-  if (isNested) {
-    const countFn = wasm.getCellParagraphCountByPath as Function | undefined;
-    const lenFn = wasm.getCellParagraphLengthByPath as Function | undefined;
-    const textFn = wasm.getTextInCellByPath as Function | undefined;
-    if (!countFn || !lenFn || !textFn) return '';
-    const count = Number(countFn.call(wasm, ctx.sec, ctx.ppi, JSON.stringify(withCellPathTarget(ctx.cellPath!, cellIdx))));
-    const lines: string[] = [];
-    for (let p = 0; p < count; p += 1) {
-      const pathJson = JSON.stringify(withCellPathTarget(ctx.cellPath!, cellIdx, p));
-      const len = Number(lenFn.call(wasm, ctx.sec, ctx.ppi, pathJson));
-      lines.push(len > 0 ? String(textFn.call(wasm, ctx.sec, ctx.ppi, pathJson, 0, len) ?? '') : '');
-    }
-    return lines.join('\n');
-  }
-  const countFn = wasm.getCellParagraphCount as Function | undefined;
-  const lenFn = wasm.getCellParagraphLength as Function | undefined;
-  const textFn = wasm.getTextInCell as Function | undefined;
-  if (!countFn || !lenFn || !textFn) return '';
-  const count = Number(countFn.call(wasm, ctx.sec, ctx.ppi, ctx.ci, cellIdx));
-  const lines: string[] = [];
-  for (let p = 0; p < count; p += 1) {
-    const len = Number(lenFn.call(wasm, ctx.sec, ctx.ppi, ctx.ci, cellIdx, p));
-    lines.push(len > 0 ? String(textFn.call(wasm, ctx.sec, ctx.ppi, ctx.ci, cellIdx, p, 0, len) ?? '') : '');
-  }
-  return lines.join('\n');
-}
-
-function buildTableBlockPayload(cellsByRow: Map<number, Array<CellBbox & { text: string }>>): {
-  tsv: string;
-  html: string;
-} {
-  const sortedRows = [...cellsByRow.keys()].sort((a, b) => a - b);
-  const tsvRows: string[] = [];
-  const htmlRows: string[] = [];
-  for (const row of sortedRows) {
-    const cols = [...(cellsByRow.get(row) ?? [])].sort((a, b) => a.col - b.col);
-    tsvRows.push(cols.map((cell) => cell.text.replace(/\r?\n/g, ' ')).join('\t'));
-    const htmlCells = cols.map((cell) => {
-      const colAttr = (cell.colSpan ?? 1) > 1 ? ` colspan="${cell.colSpan}"` : '';
-      const rowAttr = (cell.rowSpan ?? 1) > 1 ? ` rowspan="${cell.rowSpan}"` : '';
-      return `<td${colAttr}${rowAttr}>${escapeHtml(cell.text).replace(/\r?\n/g, '<br>')}</td>`;
-    });
-    htmlRows.push(`<tr>${htmlCells.join('')}</tr>`);
-  }
-  return {
-    tsv: tsvRows.join('\n'),
-    html: `<table><tbody>${htmlRows.join('')}</tbody></table>`,
-  };
-}
-
 async function copyCellBlockSelection(
   services: CommandServices,
   inputHandler: ClipboardInputHandler,
@@ -280,15 +197,9 @@ async function copyCellBlockSelection(
   const wasm = services.wasm as unknown as Record<string, Function> | undefined;
   if (!range || !tableCtx || !wasm) return false;
 
-  const bboxes: CellBbox[] = tableCtx.cellPath && tableCtx.cellPath.length > 1
-    ? (wasm.getTableCellBboxesByPath?.(tableCtx.sec, tableCtx.ppi, JSON.stringify(tableCtx.cellPath)) ?? [])
-    : (wasm.getTableCellBboxes?.(tableCtx.sec, tableCtx.ppi, tableCtx.ci) ?? []);
-  const uniqueByIdx = new Map<number, CellBbox>();
-  for (const bbox of bboxes) {
-    if (!uniqueByIdx.has(bbox.cellIdx)) uniqueByIdx.set(bbox.cellIdx, bbox);
-  }
+  const cells = readTableCells(wasm, tableCtx);
   const excluded = inputHandler.cursor?.getExcludedCells?.() ?? new Set<string>();
-  const selected = [...uniqueByIdx.values()].filter((cell) =>
+  const selected = cells.filter((cell) =>
     cell.row >= range.startRow &&
     cell.row <= range.endRow &&
     cell.col >= range.startCol &&
@@ -298,16 +209,10 @@ async function copyCellBlockSelection(
   );
   if (selected.length === 0) return false;
 
-  const cellsByRow = new Map<number, Array<CellBbox & { text: string }>>();
-  for (const cell of selected) {
-    const list = cellsByRow.get(cell.row) ?? [];
-    list.push({ ...cell, text: readCellText(wasm, tableCtx, cell.cellIdx) });
-    cellsByRow.set(cell.row, list);
-  }
-  const { tsv, html } = buildTableBlockPayload(cellsByRow);
+  const { tsv, html } = buildTableBlockPayload(groupCellsByRow(wasm, tableCtx, selected));
 
   let markedHtml = html;
-  const fullTableSelected = selected.length === uniqueByIdx.size && excluded.size === 0;
+  const fullTableSelected = selected.length === cells.length && excluded.size === 0;
   if (fullTableSelected && typeof wasm.copyControl === 'function') {
     const path = tableCtx.cellPath ?? [];
     const targetCi = path.length > 1 ? path[path.length - 1].controlIndex : tableCtx.ci;
@@ -347,14 +252,16 @@ async function copySelectedObjectControl(
 
   const res = wasm.copyControl(ref.sec, ref.ppi, ci, cellPathJson);
   if (typeof res === 'string' && JSON.parse(res).ok !== true) return false;
-  const fallbackLabel = isTable ? '[표]' : '[그림]';
-  const text = wasm.getClipboardText?.() || fallbackLabel;
+  // Other apps get the table's cells (TSV + HTML table), not a "[표]" placeholder.
+  const tablePayload = isTable ? buildWholeTablePayload(wasm as Record<string, unknown>, ref) : null;
+  const text = tablePayload?.tsv || wasm.getClipboardText?.() || (isTable ? '[표]' : '[그림]');
   let html = '';
   try {
     html = wasm.exportControlHtml?.(ref.sec, ref.ppi, ci, cellPathJson) || '';
   } catch {
     html = '';
   }
+  if (!html && tablePayload) html = tablePayload.html;
   const markedHtml = prepareRhwpInternalClipboardHtml(inputHandler, html, text);
   await writeTextHtmlToClipboard(text, markedHtml);
   return true;

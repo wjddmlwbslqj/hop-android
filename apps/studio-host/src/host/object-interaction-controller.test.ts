@@ -127,8 +127,45 @@ describe('object-interaction-controller', () => {
       origHorzOffset: 1000,
       origVertOffset: 2000,
     });
-    expect(bottomRightAligned.horzOffset).toBe(1000 + 20 * 75);
-    expect(bottomRightAligned.vertOffset).toBe(2000 + 20 * 75);
+    // Right/Bottom offsets are measured from the far edges, which a north-west drag keeps fixed.
+    expect(bottomRightAligned.bbox).toEqual({ x: 80, y: 180, width: 100, height: 80 });
+    expect(bottomRightAligned.horzOffset).toBe(1000);
+    expect(bottomRightAligned.vertOffset).toBe(2000);
+
+    const bottomRightSouthEast = computeSafePictureResize({
+      dir: 'se',
+      bbox: { x: 100, y: 200, w: 80, h: 60 },
+      startClientX: 180,
+      startClientY: 260,
+      clientX: 200,
+      clientY: 290,
+      zoom: 1,
+      horzAlign: 'Right',
+      vertAlign: 'Outside',
+      origWidthHwp: 6000,
+      origHeightHwp: 4500,
+      origHorzOffset: 1000,
+      origVertOffset: 2000,
+    });
+    expect(bottomRightSouthEast.horzOffset).toBe(1000 - 20 * 75);
+    expect(bottomRightSouthEast.vertOffset).toBe(2000 - 30 * 75);
+
+    const centered = computeSafePictureResize({
+      dir: 'e',
+      bbox: { x: 100, y: 200, w: 80, h: 60 },
+      startClientX: 180,
+      startClientY: 230,
+      clientX: 200,
+      clientY: 230,
+      zoom: 1,
+      horzAlign: 'Center',
+      vertAlign: 'Top',
+      origWidthHwp: 6000,
+      origHeightHwp: 4500,
+      origHorzOffset: 0,
+      origVertOffset: 0,
+    });
+    expect(centered.horzOffset).toBe(10 * 75);
 
     const inlinePic = computeSafePictureResize({
       dir: 'n',
@@ -219,7 +256,11 @@ describe('object-interaction-controller', () => {
     });
     expect(container.style.cursor).toBe('nesw-resize');
 
-    doc.dispatchEvent({ type: 'mousemove', clientX: 240, clientY: 240 });
+    const dragMove = { type: 'mousemove', clientX: 240, clientY: 240, stopPropagation: vi.fn() };
+    doc.dispatchEvent(dragMove);
+    // Upstream hover logic sits on the container and must not see drag moves.
+    expect(dragMove.stopPropagation).toHaveBeenCalled();
+    expect(container.style.cursor).toBe('nesw-resize');
     doc.dispatchEvent({ type: 'mouseup', clientX: 240, clientY: 240 });
 
     expect(setPictureProperties).toHaveBeenCalled();
@@ -236,8 +277,8 @@ describe('object-interaction-controller', () => {
     unmount();
   });
 
-  it('supports single-finger touch resize on handles without affecting other images', () => {
-    const { doc, container } = setupContainer(412, 900);
+  it('starts a touch resize only after the finger moves, without cancelling touchstart', () => {
+    const { container } = setupContainer(412, 900);
     const setPictureProperties = vi.fn();
     const ih: InteractionInputHandler = {
       wasm: { setPictureProperties },
@@ -256,29 +297,63 @@ describe('object-interaction-controller', () => {
       executeOperation: vi.fn((desc: { operation?: (wasm: unknown) => void }) => desc.operation?.(ih.wasm)),
     };
 
-    const unmount = mountObjectInteractionController(container as unknown as HTMLElement, ih, { emit: vi.fn() });
+    const unmount = mountObjectInteractionController(container as unknown as HTMLElement, ih, { emit: vi.fn() }, {
+      allowInlineFloat: true,
+    });
 
+    const touchStart = { type: 'touchstart', touches: [{ clientX: 150, clientY: 204 }], preventDefault: vi.fn() };
+    container.dispatchEvent(touchStart);
+    // Long press / context menu must keep working: touchstart is never cancelled.
+    expect(touchStart.preventDefault).not.toHaveBeenCalled();
+
+    const insideSlop = { type: 'touchmove', cancelable: true, touches: [{ clientX: 150, clientY: 200 }], preventDefault: vi.fn() };
+    container.dispatchEvent(insideSlop);
+    expect(insideSlop.preventDefault).not.toHaveBeenCalled();
+    expect(setPictureProperties).not.toHaveBeenCalled();
+
+    const pastSlop = { type: 'touchmove', cancelable: true, touches: [{ clientX: 150, clientY: 164 }], preventDefault: vi.fn() };
+    container.dispatchEvent(pastSlop);
+    expect(pastSlop.preventDefault).toHaveBeenCalled();
     container.dispatchEvent({
-      type: 'touchstart',
-      touches: [{ clientX: 150, clientY: 204 }],
-      preventDefault: vi.fn(),
-      stopImmediatePropagation: vi.fn(),
-    });
-    doc.dispatchEvent({
-      type: 'touchmove',
-      touches: [{ clientX: 150, clientY: 164 }],
-      preventDefault: vi.fn(),
-    });
-    doc.dispatchEvent({
       type: 'touchend',
+      cancelable: true,
       changedTouches: [{ clientX: 150, clientY: 164 }],
+      preventDefault: vi.fn(),
     });
 
     expect(ih.executeOperation).toHaveBeenCalledWith(expect.objectContaining({ operationType: 'resizeObject' }));
     const lastCallProps = setPictureProperties.mock.calls.at(-1)?.[3] as Record<string, number>;
     expect(lastCallProps.height).toBe(140 * 75);
     expect(lastCallProps.vertOffset).toBe(7500 - 40 * 75);
+    for (const call of setPictureProperties.mock.calls) expect(call[2]).toBe(0);
 
+    unmount();
+  });
+
+  it('does not start a touch drag while the browser owns the gesture', () => {
+    const { container } = setupContainer(412, 900);
+    const setPictureProperties = vi.fn();
+    const ih: InteractionInputHandler = {
+      wasm: { setPictureProperties },
+      cursor: {
+        isInPictureObjectSelection: () => true,
+        isMultiPictureSelection: () => false,
+        getSelectedPictureRef: () => ({ sec: 0, ppi: 0, ci: 0, type: 'image', pageIndex: 0 }),
+      },
+      viewportManager: { getZoom: () => 1 },
+      virtualScroll: { getPageAtPoint: () => 0, getPageLeftResolved: () => 0, getPageOffset: () => 0 },
+      getObjectProperties: () => ({ width: 7500, height: 7500, horzOffset: 7500, vertOffset: 7500 }),
+      findPictureBbox: () => ({ pageIndex: 0, x: 100, y: 200, w: 100, h: 100 }),
+      executeOperation: vi.fn(),
+    };
+    const unmount = mountObjectInteractionController(container as unknown as HTMLElement, ih, { emit: vi.fn() });
+    container.dispatchEvent({ type: 'touchstart', touches: [{ clientX: 150, clientY: 250 }], preventDefault: vi.fn() });
+    const scrolling = { type: 'touchmove', cancelable: false, touches: [{ clientX: 150, clientY: 290 }], preventDefault: vi.fn() };
+    container.dispatchEvent(scrolling);
+    container.dispatchEvent({ type: 'touchend', changedTouches: [{ clientX: 150, clientY: 290 }], preventDefault: vi.fn() });
+    expect(scrolling.preventDefault).not.toHaveBeenCalled();
+    expect(setPictureProperties).not.toHaveBeenCalled();
+    expect(ih.executeOperation).not.toHaveBeenCalled();
     unmount();
   });
 });

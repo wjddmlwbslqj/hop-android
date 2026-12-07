@@ -253,7 +253,7 @@ describe('toolbar-popup', () => {
   });
 
   it('portals .sb-overflow-host panel via observeStyleOverflowPortal without conflicting with nested popups', () => {
-    const { body } = setupFakeDom(412, 800);
+    const { body, win } = setupFakeDom(412, 800);
     const observerCallbacks: Array<() => void> = [];
     class FakeMutationObserver {
       constructor(cb: () => void) {
@@ -287,6 +287,16 @@ describe('toolbar-popup', () => {
 
     expect(panel.parentNode).toBe(body);
     expect((panel.classList as { contains: (c: string) => boolean }).contains('hop-portal-open')).toBe(true);
+
+    // A tap on a portaled alignment button must not reach upstream's document-capture "outside" close.
+    const alignButton = createFakeNode('button');
+    (panel.appendChild as (c: unknown) => void)(alignButton);
+    const inside = { type: 'pointerdown', target: alignButton, stopPropagation: vi.fn() };
+    (win.dispatchEvent as (e: unknown) => void)(inside);
+    expect(inside.stopPropagation).toHaveBeenCalledOnce();
+    const outside = { type: 'pointerdown', target: styleBar, stopPropagation: vi.fn() };
+    (win.dispatchEvent as (e: unknown) => void)(outside);
+    expect(outside.stopPropagation).not.toHaveBeenCalled();
 
     panel.hidden = true;
     (host.classList as { remove: (n: string) => void }).remove('open');

@@ -1,0 +1,5 @@
+/* While a HOP-owned picture move/resize runs, every element shows the active function's cursor. */
+html.hop-object-dragging,
+html.hop-object-dragging * {
+  cursor: var(--hop-object-drag-cursor, default) !important;
+}

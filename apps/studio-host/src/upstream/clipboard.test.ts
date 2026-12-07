@@ -47,6 +47,16 @@ describe('writeTextHtmlToClipboard', () => {
     expect(writeClipboardOnAndroid).toHaveBeenCalledWith('plain', '<b>rich</b>');
   });
 
+  it('stops after a successful native write so the WebView cannot overwrite the rich clip', async () => {
+    writeClipboardOnAndroid.mockReturnValue(true);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+
+    await writeTextHtmlToClipboard('plain', '<b>rich</b>');
+    expect(writeUpstreamTextHtmlToClipboard).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('falls back to plain text when a WebView rejects the rich clipboard write', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });

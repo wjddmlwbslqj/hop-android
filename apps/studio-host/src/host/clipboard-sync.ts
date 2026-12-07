@@ -2,6 +2,8 @@ import { detectDesktopPlatform } from '../core/platform';
 import type { CommandDispatcher } from '@/upstream/commands';
 
 type ClipboardSyncInputHandler = {
+  /** Upstream editor input (private at runtime; a textarea or a contenteditable surface). */
+  textarea?: unknown;
   cursor?: {
     isInCellSelectionMode?: () => boolean;
     isInTableObjectSelection?: () => boolean;
@@ -10,10 +12,15 @@ type ClipboardSyncInputHandler = {
   };
 };
 
-function isExternalEditableTarget(target: EventTarget | null): boolean {
+/** The document editor's own input surface: upstream's textarea or a HOP `hidden-textarea`. */
+function isEditorInput(el: HTMLElement, inputHandler: ClipboardSyncInputHandler): boolean {
+  return el === inputHandler.textarea || el.classList?.contains('hidden-textarea') === true;
+}
+
+function isExternalEditableTarget(target: EventTarget | null, inputHandler: ClipboardSyncInputHandler): boolean {
   const el = target as HTMLElement | null;
   if (!el || typeof el.tagName !== 'string') return false;
-  if (el.classList?.contains('hidden-textarea')) return false;
+  if (isEditorInput(el, inputHandler)) return false;
   const tag = el.tagName.toUpperCase();
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
   return el.isContentEditable === true;
@@ -27,7 +34,7 @@ export function mountClipboardSync(
   const doc = document;
   const onKeyDown = (event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-    if (isExternalEditableTarget(event.target)) return;
+    if (isExternalEditableTarget(event.target, inputHandler)) return;
     const key = event.key.toLowerCase();
     if (key !== 'c' && key !== 'x' && key !== 'v') return;
 

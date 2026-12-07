@@ -313,6 +313,33 @@ describe('edit command overrides', () => {
     expect(performDelete).toHaveBeenCalledOnce();
   });
 
+  it('copies a whole-table object as TSV and an HTML table instead of a placeholder', async () => {
+    writeTextHtmlToClipboard.mockResolvedValue(undefined);
+    const texts: Record<number, string[]> = { 0: ['이름'], 1: ['값'], 2: ['A'], 3: ['1', '2'] };
+    command('edit:copy')?.execute({
+      getContext: () => ({ inPictureObjectSelection: false, inTableObjectSelection: true }),
+      getInputHandler: () => ({ cursor: { getSelectedTableRef: () => ({ sec: 0, ppi: 1, ci: 2 }) } }),
+      wasm: {
+        copyControl: vi.fn(() => '{"ok":true}'),
+        exportControlHtml: vi.fn(() => ''),
+        getClipboardText: () => '',
+        getTableCellBboxes: () => [
+          { cellIdx: 0, row: 0, col: 0 }, { cellIdx: 1, row: 0, col: 1 },
+          { cellIdx: 2, row: 1, col: 0 }, { cellIdx: 3, row: 1, col: 1 },
+        ],
+        getCellParagraphCount: (_s: number, _p: number, _c: number, cell: number) => texts[cell].length,
+        getCellParagraphLength: (_s: number, _p: number, _c: number, cell: number, para: number) => texts[cell][para].length,
+        getTextInCell: (_s: number, _p: number, _c: number, cell: number, para: number) => texts[cell][para],
+      },
+    } as never);
+    await flushClipboardAction();
+
+    expect(writeTextHtmlToClipboard).toHaveBeenCalledWith(
+      '이름\t값\nA\t1 2',
+      'marked:<table><tbody><tr><td>이름</td><td>값</td></tr><tr><td>A</td><td>1<br>2</td></tr></tbody></table>',
+    );
+  });
+
   it('copies whole-table object selection via copyControl and header/footer selections', async () => {
     writeTextHtmlToClipboard.mockResolvedValue(undefined);
     const copyControl = vi.fn(() => '{"ok":true}');

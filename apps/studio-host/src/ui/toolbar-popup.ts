@@ -224,9 +224,29 @@ export function observeStyleOverflowPortal(root: ParentNode = document): () => v
   const observer = new MutationObserver(() => sync());
   observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
   observer.observe(host, { attributes: true, attributeFilter: ['class'] });
+  const unshield = shieldPortaledPanel(doc, panel);
   sync();
   return () => {
     observer.disconnect();
+    unshield();
     restore();
   };
+}
+
+/**
+ * Upstream closes the overflow panel on any document capture `pointerdown` outside its host. Once
+ * the panel is portaled to <body> a tap on one of its own buttons counts as "outside", so the panel
+ * closed before the click could apply the alignment (touch and mouse alike). Window capture runs
+ * first: stop the event there when it targets the portaled panel.
+ */
+function shieldPortaledPanel(doc: Document, panel: HTMLElement): () => void {
+  const win = doc.defaultView ?? (typeof window !== 'undefined' ? window : null);
+  if (!win || typeof win.addEventListener !== 'function') return () => {};
+  const onPointerDown = (event: Event) => {
+    if (panel.hidden || panel.parentNode !== doc.body) return;
+    const target = event.target as Node | null;
+    if (target && panel.contains(target)) event.stopPropagation();
+  };
+  win.addEventListener('pointerdown', onPointerDown, true);
+  return () => win.removeEventListener('pointerdown', onPointerDown, true);
 }

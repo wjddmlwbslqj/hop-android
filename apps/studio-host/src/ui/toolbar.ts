@@ -7,6 +7,7 @@ import { sanitizeAuthoringFontFamily } from '@/core/font-authoring-policy';
 import { getCustomSelectRoot, syncCustomSelect } from './custom-select';
 import { setupColorPicker } from './color-picker';
 import { closeToolbarPopup, createToolbarPopup } from './toolbar-popup';
+import { mountFontSizeMenu } from './font-size-menu';
 import { t } from '../hop-i18n';
 
 /** 서식 도구 모음 (style-bar) 컨트롤러 */
@@ -289,6 +290,12 @@ export class Toolbar {
           this.eventBus.emit('format-char', { fontSize: Math.round(clampedPt * 100) } as CharProperties);
         }
       }
+    });
+
+    // 크기 목록(▾): 터치에서 키보드 없이 크기를 고른다.
+    mountFontSizeMenu(this.fontSize, (pt) => {
+      this.fontSize.value = String(pt);
+      this.eventBus.emit('format-char', { fontSize: Math.round(pt * 100) } as CharProperties);
     });
 
     // 크기 증감 버튼

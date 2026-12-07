@@ -1,0 +1,85 @@
+/* Keep the style bar while its size box or one of its menus is in use (keyboard up). */
+@media (max-height: 500px) and (max-width: 767px) {
+  #style-bar.hop-style-bar-pinned {
+    display: grid !important;
+  }
+}
+
+/* Font size dropdown (▾) between the "pt" unit and the ▲/▼ arrows. */
+.hop-size-menu-host {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+#style-bar .sb-size-group .hop-size-menu-btn {
+  width: 20px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--ui-border-light);
+  border-radius: 0;
+  background: transparent;
+  font-size: 10px;
+  line-height: 1;
+}
+
+@media (pointer: coarse) {
+  #style-bar .sb-size-group .hop-size-menu-btn {
+    width: 22px;
+  }
+
+  .hop-size-menu-item {
+    min-height: 40px;
+  }
+}
+
+/*
+ * Give the size field room for the extra button so "10.0" stays readable. Only the narrow
+ * two-row layouts need it; from 808px upstream uses fixed, wide enough columns. `#style-bar`
+ * outranks upstream's `html[lang='en'] .sb-field-grid` templates.
+ */
+@media (max-width: 807px) {
+  #style-bar .sb-field-grid:has(.hop-size-menu-host) {
+    grid-template-columns:
+      minmax(68px, 88px)
+      minmax(54px, 64px)
+      136px
+      minmax(96px, 108px)
+      minmax(72px, 86px);
+  }
+
+  html[lang='en'] #style-bar .sb-field-grid:has(.hop-size-menu-host) {
+    grid-template-columns:
+      minmax(68px, 88px)
+      minmax(74px, 84px)
+      136px
+      minmax(96px, 108px)
+      minmax(72px, 86px);
+  }
+}
+
+@media (max-width: 459px) {
+  #style-bar .sb-field-grid:has(.hop-size-menu-host),
+  html[lang='en'] #style-bar .sb-field-grid:has(.hop-size-menu-host) {
+    grid-template-columns:
+      minmax(50px, 1fr)
+      minmax(40px, 0.75fr)
+      136px
+      minmax(80px, 1.1fr)
+      minmax(54px, 0.95fr);
+  }
+}
+
+.hop-size-menu {
+  max-height: 320px;
+  overflow-y: auto;
+  min-width: 64px;
+}
+
+.hop-size-menu-item.active {
+  font-weight: 600;
+  background: var(--ui-surface-muted, rgba(0, 0, 0, 0.06));
+}

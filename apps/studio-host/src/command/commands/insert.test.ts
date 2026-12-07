@@ -348,14 +348,17 @@ describe('insert command overrides', () => {
 
     const setControlZOrderAt = vi.fn((..._args: unknown[]) => JSON.stringify({ ok: true, moved: true }));
     const setPictureProperties = vi.fn();
+    const paperProps = { treatAsChar: false, vertRelTo: 'Paper', horzRelTo: 'Paper', textWrap: 'Square' };
     let order = 1;
     const wasm = {
       pageCount: 1,
       getParagraphCount: () => 1,
+      getControlTextPositions: () => [0, 1],
+      getPictureProperties: () => paperProps,
       getPageControlLayout: () => ({
         controls: [
           { type: 'image', secIdx: 0, paraIdx: 0, controlIdx: 0, plane: 2, zOrder: order, stableIndex: [0, 0, 0] },
-          { type: 'shape', secIdx: 0, paraIdx: 0, controlIdx: 1, plane: 2, zOrder: 2, stableIndex: [0, 0, 1] },
+          { type: 'image', secIdx: 0, paraIdx: 0, controlIdx: 1, plane: 2, zOrder: 2, stableIndex: [0, 0, 1] },
         ],
       }),
       setPictureProperties,
@@ -367,6 +370,7 @@ describe('insert command overrides', () => {
       },
     };
     const renderPictureObjectSelection = vi.fn();
+    const executeOperation = vi.fn((desc: { operation: (w: unknown) => void }) => desc.operation(wasm));
     const ih = {
       getSelectedPictureRef: () => ({ sec: 0, ppi: 0, ci: 0, type: 'image', pageIndex: 0 }),
       renderPictureObjectSelection,
@@ -374,12 +378,19 @@ describe('insert command overrides', () => {
         getPosition: () => ({ sectionIndex: 0, paragraphIndex: 0, charOffset: 0 }),
         enterPictureObjectSelectionDirect: vi.fn(),
       },
-      executeOperation: vi.fn((desc: { operation: (w: unknown) => void }) => desc.operation(wasm)),
+      executeOperation,
     };
 
     arrangeFront.execute({ ...createServices(ih), wasm } as never);
     expect(setControlZOrderAt).toHaveBeenCalledWith(0, 0, 'front');
+    expect(executeOperation).toHaveBeenCalledOnce();
     expect(renderPictureObjectSelection).toHaveBeenCalledOnce();
+    expect(showToastMock).not.toHaveBeenCalled();
+
+    // Already on top: no undo step, no message.
+    arrangeFront.execute({ ...createServices(ih), wasm } as never);
+    expect(executeOperation).toHaveBeenCalledOnce();
+    expect(showToastMock).not.toHaveBeenCalled();
 
     const renderTableObjectSelection = vi.fn();
     const tableIh = {
@@ -393,6 +404,37 @@ describe('insert command overrides', () => {
     };
     arrangeBack.execute({ ...createServices(tableIh), wasm } as never);
     expect(renderTableObjectSelection).toHaveBeenCalledOnce();
+    // The table is not stacked at page level here, so the user is told instead of nothing happening.
+    expect(showToastMock).toHaveBeenCalledOnce();
+  });
+
+  it('explains when only a different text wrap could put the object higher', () => {
+    const paperProps = { treatAsChar: false, vertRelTo: 'Paper', horzRelTo: 'Paper', textWrap: 'Square' };
+    const wasm = {
+      pageCount: 1,
+      getParagraphCount: () => 1,
+      getControlTextPositions: () => [0, 1],
+      getPictureProperties: () => paperProps,
+      getPageControlLayout: () => ({
+        controls: [
+          { type: 'image', secIdx: 0, paraIdx: 0, controlIdx: 0, plane: 2, zOrder: 1 },
+          { type: 'image', secIdx: 0, paraIdx: 0, controlIdx: 1, plane: 3, zOrder: 1 },
+        ],
+      }),
+      doc: { setControlZOrderAt: vi.fn() },
+    };
+    const executeOperation = vi.fn();
+    const ih = {
+      getSelectedPictureRef: () => ({ sec: 0, ppi: 0, ci: 0, type: 'image', pageIndex: 0 }),
+      renderPictureObjectSelection: vi.fn(),
+      cursor: { enterPictureObjectSelectionDirect: vi.fn() },
+      executeOperation,
+    };
+
+    findCommand('insert:arrange-front').execute({ ...createServices(ih), wasm } as never);
+    expect(executeOperation).not.toHaveBeenCalled();
+    expect(wasm.doc.setControlZOrderAt).not.toHaveBeenCalled();
+    expect(showToastMock).toHaveBeenCalledOnce();
   });
 });
 
