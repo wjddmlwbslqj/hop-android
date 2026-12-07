@@ -38,7 +38,7 @@ export interface FloatConversionPlan {
 
 const RESTORE_KEYS = [
   'treatAsChar', 'vertRelTo', 'horzRelTo', 'vertAlign', 'horzAlign',
-  'vertOffset', 'horzOffset', 'textWrap', 'width', 'height',
+  'vertOffset', 'horzOffset', 'textWrap', 'allowOverlap', 'width', 'height',
 ] as const;
 
 function pickRestoreProps(props: PictureProps): PictureProps {
@@ -59,6 +59,7 @@ export function buildFloatingProps(box: BoxPx, textWrap: string): PictureProps {
     horzOffset: Math.round(box.x * PX_TO_HWP),
     vertOffset: Math.round(box.y * PX_TO_HWP),
     textWrap,
+    allowOverlap: true,
   };
 }
 

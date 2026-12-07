@@ -143,6 +143,8 @@ describe('picture geometry against the real rhwp engine', () => {
 
     expect(ih.executeOperation).toHaveBeenCalledTimes(1);
     expect(bridge.getPictureProperties(0, a.ppi, a.ci).treatAsChar).toBe(false);
+    expect(bridge.getPictureProperties(0, a.ppi, a.ci).allowOverlap).toBe(true);
+    expect(bridge.getPictureProperties(0, b.ppi, b.ci).allowOverlap).toBe(true);
     expectBox(bboxOf(bridge, a), { ...a0, y: a0.y - 20, h: a0.h + 20 });
     expectBox(bboxOf(bridge, b), b0);
 

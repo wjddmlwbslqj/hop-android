@@ -408,22 +408,33 @@ describe('insert command overrides', () => {
     expect(showToastMock).toHaveBeenCalledOnce();
   });
 
-  it('explains when only a different text wrap could put the object higher', () => {
+  it('moves a floating object across text-wrap planes and explains when an inline object cannot reorder', () => {
     const paperProps = { treatAsChar: false, vertRelTo: 'Paper', horzRelTo: 'Paper', textWrap: 'Square' };
+    let targetPlane = 2;
+    let targetZ = 0;
+    const setPictureProperties = vi.fn((_sec: number, _ppi: number, _ci: number, props: Record<string, unknown>) => {
+      if (props.textWrap === 'InFrontOfText') targetPlane = 3;
+      return { ok: true };
+    });
+    const setControlZOrderAt = vi.fn((_paraInList: number, _ci: number, mode: string) => {
+      if (mode === 'front') targetZ = 2;
+      return '{"ok":true}';
+    });
     const wasm = {
       pageCount: 1,
       getParagraphCount: () => 1,
       getControlTextPositions: () => [0, 1],
-      getPictureProperties: () => paperProps,
+      getPictureProperties: () => ({ ...paperProps, textWrap: targetPlane === 3 ? 'InFrontOfText' : 'Square' }),
+      setPictureProperties,
       getPageControlLayout: () => ({
         controls: [
-          { type: 'image', secIdx: 0, paraIdx: 0, controlIdx: 0, plane: 2, zOrder: 1 },
+          { type: 'image', secIdx: 0, paraIdx: 0, controlIdx: 0, plane: targetPlane, zOrder: targetZ },
           { type: 'image', secIdx: 0, paraIdx: 0, controlIdx: 1, plane: 3, zOrder: 1 },
         ],
       }),
-      doc: { setControlZOrderAt: vi.fn() },
+      doc: { setControlZOrderAt },
     };
-    const executeOperation = vi.fn();
+    const executeOperation = vi.fn(({ operation }) => operation(wasm));
     const ih = {
       getSelectedPictureRef: () => ({ sec: 0, ppi: 0, ci: 0, type: 'image', pageIndex: 0 }),
       renderPictureObjectSelection: vi.fn(),
@@ -432,8 +443,21 @@ describe('insert command overrides', () => {
     };
 
     findCommand('insert:arrange-front').execute({ ...createServices(ih), wasm } as never);
-    expect(executeOperation).not.toHaveBeenCalled();
-    expect(wasm.doc.setControlZOrderAt).not.toHaveBeenCalled();
+    expect(executeOperation).toHaveBeenCalledOnce();
+    expect(setPictureProperties).toHaveBeenCalledWith(0, 0, 0, expect.objectContaining({ textWrap: 'InFrontOfText' }));
+    expect(showToastMock).not.toHaveBeenCalled();
+
+    const inlineWasm = {
+      ...wasm,
+      getPictureProperties: () => ({ treatAsChar: true }),
+      doc: { setControlZOrderAt: vi.fn() },
+    };
+    const inlineExec = vi.fn();
+    findCommand('insert:arrange-front').execute({
+      ...createServices({ ...ih, executeOperation: inlineExec }),
+      wasm: inlineWasm,
+    } as never);
+    expect(inlineExec).not.toHaveBeenCalled();
     expect(showToastMock).toHaveBeenCalledOnce();
   });
 });

@@ -8,6 +8,7 @@ import { showToast } from '@/upstream/ui';
 import { t } from '../../hop-i18n';
 import {
   applyMixedObjectZOrder,
+  canAttemptArrange,
   prepareArrange,
   type ArrangeOperation,
   type ArrangeResult,
@@ -62,8 +63,10 @@ function resolveTarget(ih: ArrangeInputHandler): { target: ArrangeTargetRef; pic
 
 function runArrange(services: CommandServices, ih: ArrangeInputHandler, target: ArrangeTargetRef, op: ArrangeOperation): ArrangeResult {
   const wasm = services.wasm as unknown as ZOrderWasm;
-  const prep = prepareArrange(wasm, target, op);
-  if (!('desired' in prep)) return prep;
+  if (!canAttemptArrange(wasm, target, op)) {
+    const prep = prepareArrange(wasm, target, op);
+    return 'desired' in prep ? { ok: true, moved: false } : prep;
+  }
   if (typeof ih.executeOperation !== 'function') return applyMixedObjectZOrder(wasm, target, op);
   const holder: { result: ArrangeResult } = { result: { ok: false, moved: false, reason: 'unsupported' } };
   ih.executeOperation({

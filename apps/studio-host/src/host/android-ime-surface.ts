@@ -126,7 +126,10 @@ function wireSurfaceEvents(
   surface.addEventListener('input', () => session.handleInput());
   surface.addEventListener('compositionstart', () => session.handleCompositionStart());
   surface.addEventListener('compositionend', () => session.handleCompositionEnd());
-  surface.addEventListener('blur', () => ih.onInputBlurBound());
+  surface.addEventListener('blur', () => {
+    session.forceCommit();
+    ih.onInputBlurBound();
+  });
   surface.addEventListener('copy', (event) => {
     // Upstream fills the clipboard from the document; if it declines, the native copy of the
     // mirrored selection (the same text) is a correct fallback.
@@ -177,6 +180,9 @@ export function mountAndroidImeSurface(
   };
   // A tap while composing commits by hand before upstream moves the caret.
   const commitBeforeTap = () => session.forceCommit();
+  const commitBeforeTouch = (event: Event) => {
+    if (event.target !== surface) session.forceCommit();
+  };
   const onSelectionChange = () => {
     if (doc.activeElement === surface) session.syncSelectionToDocument();
   };
@@ -191,6 +197,7 @@ export function mountAndroidImeSurface(
   wireSurfaceEvents(surface, session, ih, scheduleRefresh);
   const offBus = REFRESH_EVENTS.map((name) => eventBus.on(name, scheduleRefresh));
   container.addEventListener('mousedown', commitBeforeTap, true);
+  container.addEventListener('touchstart', commitBeforeTouch, true);
   doc.addEventListener('selectionchange', onSelectionChange);
   viewport?.addEventListener('resize', onViewportResize);
 
@@ -204,6 +211,7 @@ export function mountAndroidImeSurface(
       if (frame) win?.cancelAnimationFrame(frame);
       offBus.forEach((off) => off());
       container.removeEventListener('mousedown', commitBeforeTap, true);
+      container.removeEventListener('touchstart', commitBeforeTouch, true);
       doc.removeEventListener('selectionchange', onSelectionChange);
       viewport?.removeEventListener('resize', onViewportResize);
       doc.documentElement.classList.remove(NATIVE_IME_ROOT_CLASS);

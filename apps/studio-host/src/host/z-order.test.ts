@@ -173,19 +173,41 @@ describe('mixed z-order against the real rhwp engine', () => {
     });
   });
 
-  it('reports inline and text-flow objects instead of faking an order', () => {
+  it('reports inline pictures and flow tables, and pins flow pictures to paper to reorder them', () => {
     const bridge = createBridgeLike(createBlankDocument());
     bridge.doc.insertText(0, 0, 0, 'Arrange test paragraph');
     const table = addTable(bridge, 9000, 9000, 'Square');
     const flowPic = addPicture(bridge, 11000, 11000, 2);
     bridge.setPictureProperties(0, flowPic.ppi, flowPic.ci, { vertRelTo: 'Para', horzRelTo: 'Column' });
+    const paperPic = addPicture(bridge, 13000, 13000, 4);
     const inline = JSON.parse(bridge.doc.insertPicture(0, 0, 6, '', makePng(4, 3), 6000, 4500, 4, 3, 'png', 'p'));
     bridge.setPictureProperties(0, inline.paraIdx, inline.controlIdx, { treatAsChar: true });
     const wasm = bridge as unknown as ZOrderWasm;
-    const run = (o: { ppi: number; ci: number; type: string }) => applyMixedObjectZOrder(wasm, { sec: 0, pageIndex: 0, ...o }, 'front');
+    const run = (o: { ppi: number; ci: number; type: string }, op: ArrangeOperation = 'front') =>
+      applyMixedObjectZOrder(wasm, { sec: 0, pageIndex: 0, ...o }, op);
+
     expect(run(table).reason).toBe('flow');
-    expect(run(flowPic).reason).toBe('flow');
     expect(run({ type: 'image', ppi: inline.paraIdx, ci: inline.controlIdx }).reason).toBe('inline');
+
+    const positions = new Map(
+      [
+        { obj: flowPic, name: 'FlowPic' },
+        { obj: paperPic, name: 'PaperPic' },
+      ].map(({ obj, name }) => {
+        const c = controls(bridge).find((x) => x.paraIdx === obj.ppi && x.controlIdx === obj.ci)!;
+        return [`${Math.round(c.x)},${Math.round(c.y)}`, name] as const;
+      }),
+    );
+
+    const flowResult = run(flowPic, 'front');
+    expect(flowResult.ok).toBe(true);
+    const objs = named([flowPic, paperPic], 'FlowPic', 'PaperPic');
+    reidentify(bridge, objs, positions);
+    const relocatedFlow = objs[0];
+    const afterProps = bridge.getPictureProperties(0, relocatedFlow.ppi, relocatedFlow.ci);
+    expect(afterProps.vertRelTo).toBe('Paper');
+    expect(afterProps.horzRelTo).toBe('Paper');
+    expect(paintOrder(bridge, objs)).toEqual(['PaperPic', 'FlowPic']);
   });
 
   it('knows which objects the engine stacks at page level', () => {
@@ -215,14 +237,26 @@ describe('mixed z-order against the real rhwp engine', () => {
     }
   });
 
-  it('never changes text wrap: a different plane is reported instead', () => {
-    const bridge = createBridgeLike(createBlankDocument());
-    const a = addPicture(bridge, 10000, 10000);
-    const s = addShape(bridge, 14000, 14000);
-    bridge.setShapeProperties(0, s.ppi, s.ci, { textWrap: 'InFrontOfText' });
-    const result = applyMixedObjectZOrder(bridge as unknown as ZOrderWasm, { sec: 0, ppi: a.ppi, ci: a.ci, type: 'image', pageIndex: 0 }, 'front');
-    expect(result).toMatchObject({ moved: false, reason: 'plane' });
-    expect(bridge.getPictureProperties(0, a.ppi, a.ci).textWrap).toBe('Square');
+  it('reorders a Square picture and an InFrontOfText shape across textWrap planes', () => {
+    const ops: ArrangeOperation[] = ['front', 'forward', 'backward', 'back'];
+    for (const op of ops) {
+      const bridge = createBridgeLike(createBlankDocument());
+      bridge.doc.insertText(0, 0, 0, 'Arrange cross-plane test');
+      const a = addPicture(bridge, 10000, 10000, 2, 'Square');
+      const s = addShape(bridge, 14000, 14000, 4, 'InFrontOfText');
+      const objs = named([a, s], 'Pic', 'Shape');
+      const positions = new Map(controls(bridge).map((c) => {
+        const obj = objs.find((o) => o.ppi === c.paraIdx && o.ci === c.controlIdx)!;
+        return [`${Math.round(c.x)},${Math.round(c.y)}`, obj.name] as const;
+      }));
+      const targetName = op === 'front' || op === 'forward' ? 'Pic' : 'Shape';
+      const before = paintOrder(bridge, objs);
+      expect(before).toEqual(['Pic', 'Shape']);
+      const result = arrange(bridge, objs, targetName, op);
+      reidentify(bridge, objs, positions);
+      expect(result.ok, `${op} on ${targetName}: ${JSON.stringify(result)}`).toBe(true);
+      expect(paintOrder(bridge, objs), `${op} ${targetName}`).toEqual(['Shape', 'Pic']);
+    }
   });
 });
 
