@@ -76,7 +76,34 @@ function isDocxActive(wasm: unknown): boolean {
     || detectDocumentFormatFromName(candidate.fileName ?? '') === 'docx';
 }
 
-function suggestedFileNameForFormat(wasm: unknown, targetExt: 'hwp' | 'docx' | 'md'): string {
+function isHwpxActive(wasm: unknown): boolean {
+  if (!wasm || typeof wasm !== 'object') return false;
+  const candidate = wasm as { getSourceFormat?: () => string; fileName?: string };
+  return candidate.getSourceFormat?.() === 'hwpx'
+    || detectDocumentFormatFromName(candidate.fileName ?? '') === 'hwpx';
+}
+
+function exportHwpxFromWasm(wasm: unknown): Uint8Array {
+  const candidate = wasm as {
+    exportHwpxBytes?: () => Uint8Array;
+    exportHwpx?: () => Uint8Array;
+    borrowDocumentHandle?: () => { exportHwpx?: () => Uint8Array } | null;
+    doc?: { exportHwpx?: () => Uint8Array } | null;
+  };
+  if (typeof candidate.exportHwpxBytes === 'function') {
+    return candidate.exportHwpxBytes();
+  }
+  if (typeof candidate.exportHwpx === 'function') {
+    return candidate.exportHwpx();
+  }
+  const handle = candidate.borrowDocumentHandle?.() ?? candidate.doc;
+  if (handle && typeof handle.exportHwpx === 'function') {
+    return handle.exportHwpx();
+  }
+  throw new Error('HWPX export is unavailable');
+}
+
+function suggestedFileNameForFormat(wasm: unknown, targetExt: 'hwp' | 'hwpx' | 'docx' | 'md'): string {
   const raw = (wasm as { fileName?: string } | null | undefined)?.fileName?.trim() || 'document';
   const base = raw.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
   return `${base}.${targetExt}`;
@@ -100,6 +127,17 @@ async function saveDocxInBrowser(services: CommandServices): Promise<void> {
     bytes,
     suggestedFileNameForFormat(services.wasm, 'docx'),
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  );
+  (services as { documentState?: { markClean?: (reason: string) => void } }).documentState?.markClean?.('save');
+  emitStatus(services, t('hop.status.saved'));
+}
+
+function saveHwpxInBrowser(services: CommandServices): void {
+  const bytes = exportHwpxFromWasm(services.wasm);
+  triggerBlobDownload(
+    bytes,
+    suggestedFileNameForFormat(services.wasm, 'hwpx'),
+    'application/hwp+zip',
   );
   (services as { documentState?: { markClean?: (reason: string) => void } }).documentState?.markClean?.('save');
   emitStatus(services, t('hop.status.saved'));
@@ -210,6 +248,10 @@ const desktopCommands = new Map<string, CommandDef>([
         await runDesktopAction(services, t('command.file.save.label'), () => saveDocxInBrowser(services));
         return;
       }
+      if (isHwpxActive(services.wasm)) {
+        await runDesktopAction(services, t('command.file.save.label'), async () => saveHwpxInBrowser(services));
+        return;
+      }
       return upstream('file:save').execute(services);
     }
 
@@ -227,6 +269,10 @@ const desktopCommands = new Map<string, CommandDef>([
     if (!desktop) {
       if (isDocxActive(services.wasm)) {
         await runDesktopAction(services, t('command.file.saveAs.registryLabel'), () => saveDocxInBrowser(services));
+        return;
+      }
+      if (isHwpxActive(services.wasm)) {
+        await runDesktopAction(services, t('command.file.saveAs.registryLabel'), async () => saveHwpxInBrowser(services));
         return;
       }
       return upstream('file:save-as').execute(services);
@@ -341,6 +387,39 @@ const hopOnlyCommands: CommandDef[] = [
         triggerBlobDownload(bytes, suggestedFileNameForFormat(services.wasm, 'hwp'), 'application/x-hwp');
         (services as { documentState?: { markClean?: (reason: string) => void } }).documentState?.markClean?.('save');
         emitStatus(services, t('hop.status.saved'));
+      });
+    },
+  },
+  {
+    id: 'file:save-as-hwpx',
+    label: t('hop.menu.saveAsHwpx'),
+    canExecute: (ctx) => ctx.hasDocument,
+    async execute(services) {
+      const desktop = desktopBridge(services.wasm);
+      if (desktop?.saveDocumentAsFormatFromCommand) {
+        await runDesktopAction(services, t('hop.menu.saveAsHwpx'), async () => {
+          emitStatus(services, t('hop.status.savingAs'));
+          const result = await desktop.saveDocumentAsFormatFromCommand!('hwpx');
+          if (result) {
+            services.eventBus.emit('desktop-document-saved', result);
+            emitStatus(services, t('hop.status.saved'));
+          }
+        });
+        return;
+      }
+      if (desktop) {
+        await runDesktopAction(services, t('hop.menu.saveAsHwpx'), async () => {
+          emitStatus(services, t('hop.status.savingAs'));
+          const result = await desktop.saveDocumentAsFromCommand();
+          if (result) {
+            services.eventBus.emit('desktop-document-saved', result);
+            emitStatus(services, t('hop.status.saved'));
+          }
+        });
+        return;
+      }
+      await runDesktopAction(services, t('hop.menu.saveAsHwpx'), async () => {
+        saveHwpxInBrowser(services);
       });
     },
   },

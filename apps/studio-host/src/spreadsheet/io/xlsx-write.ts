@@ -192,6 +192,49 @@ function serializeStyleParts(wb: Workbook): {
   return { stylesXml, cellStyleIndex };
 }
 
+function sanitizeExcelSheetName(raw: string, fallbackIndex: number, usedLower: Set<string>): string {
+  const stripped = raw
+    .replace(/[\[\]:*?\/\\]/g, ' ')
+    .replace(/^'+|'+$/g, '')
+    .trim();
+  const base = (stripped || `Sheet${fallbackIndex}`).slice(0, 31).trim() || `Sheet${fallbackIndex}`;
+  let candidate = base;
+  let seq = 2;
+  while (usedLower.has(candidate.toLowerCase())) {
+    const suffix = `_${seq++}`;
+    candidate = `${base.slice(0, Math.max(1, 31 - suffix.length))}${suffix}`;
+  }
+  usedLower.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function buildXlsxCorePropsXml(): string {
+  const nowIso = '2026-01-01T00:00:00Z';
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
+    'xmlns:dc="http://purl.org/dc/elements/1.1/" ' +
+    'xmlns:dcterms="http://purl.org/dc/terms/" ' +
+    'xmlns:dcmitype="http://purl.org/dc/dcmitype/" ' +
+    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+    '<dc:title>Workbook</dc:title>' +
+    '<dc:creator>HOP</dc:creator>' +
+    '<cp:lastModifiedBy>HOP</cp:lastModifiedBy>' +
+    `<dcterms:created xsi:type="dcterms:W3CDTF">${nowIso}</dcterms:created>` +
+    `<dcterms:modified xsi:type="dcterms:W3CDTF">${nowIso}</dcterms:modified>` +
+    '</cp:coreProperties>'
+  );
+}
+
+function buildXlsxAppPropsXml(): string {
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">' +
+    '<Application>HOP</Application>' +
+    '</Properties>'
+  );
+}
+
 export async function writeXlsxBytes(wb: Workbook): Promise<Uint8Array> {
   const sharedStrings: string[] = [];
   const ssIndex = new Map<string, number>();
@@ -212,12 +255,16 @@ export async function writeXlsxBytes(wb: Workbook): Promise<Uint8Array> {
     '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
     '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>',
     '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>',
+    '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>',
+    '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>',
   ];
+  const usedSheetNamesLower = new Set<string>();
 
   wb.sheets.forEach((sheet, sIdx) => {
     const sheetNum = sIdx + 1;
+    const safeName = sanitizeExcelSheetName(sheet.name, sheetNum, usedSheetNamesLower);
     const sheetFile = `worksheets/sheet${sheetNum}.xml`;
-    sheetRefs.push(`<sheet name="${escapeXml(sheet.name)}" sheetId="${sheetNum}" r:id="rIdSheet${sheetNum}"/>`);
+    sheetRefs.push(`<sheet name="${escapeXml(safeName)}" sheetId="${sheetNum}" r:id="rIdSheet${sheetNum}"/>`);
     relEntries.push(
       `<Relationship Id="rIdSheet${sheetNum}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="${sheetFile}"/>`,
     );
@@ -289,9 +336,19 @@ export async function writeXlsxBytes(wb: Workbook): Promise<Uint8Array> {
       ? `<cols>${colEntries.map((c) => `<col min="${c.col}" max="${c.col}" width="${c.width}" customWidth="1"/>`).join('')}</cols>`
       : '';
 
-    const freezeXml = sheet.freeze && (sheet.freeze.row > 0 || sheet.freeze.col > 0)
-      ? `<pane ${sheet.freeze.col > 0 ? `xSplit="${sheet.freeze.col}" ` : ''}${sheet.freeze.row > 0 ? `ySplit="${sheet.freeze.row}" ` : ''}topLeftCell="${formatCellRef(sheet.freeze.row, sheet.freeze.col)}" state="frozen"/>`
-      : '';
+    let freezeXml = '';
+    if (sheet.freeze && (sheet.freeze.row > 0 || sheet.freeze.col > 0)) {
+      const activePane =
+        sheet.freeze.row > 0 && sheet.freeze.col > 0
+          ? 'bottomRight'
+          : sheet.freeze.row > 0
+            ? 'bottomLeft'
+            : 'topRight';
+      freezeXml =
+        `<pane ${sheet.freeze.col > 0 ? `xSplit="${sheet.freeze.col}" ` : ''}` +
+        `${sheet.freeze.row > 0 ? `ySplit="${sheet.freeze.row}" ` : ''}` +
+        `topLeftCell="${formatCellRef(sheet.freeze.row, sheet.freeze.col)}" activePane="${activePane}" state="frozen"/>`;
+    }
     const sheetViewsXml = `<sheetViews><sheetView workbookViewId="0"${sheet.showGridlines === false ? ' showGridLines="0"' : ''}>${freezeXml}</sheetView></sheetViews>`;
 
     const mergesXml = sheet.merges.length > 0
@@ -321,6 +378,7 @@ export async function writeXlsxBytes(wb: Workbook): Promise<Uint8Array> {
   const workbookXml =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+    `<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="24000" windowHeight="14400"/></bookViews>` +
     `<sheets>${sheetRefs.join('')}</sheets>` +
     `</workbook>`;
 
@@ -336,6 +394,8 @@ export async function writeXlsxBytes(wb: Workbook): Promise<Uint8Array> {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
     `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>` +
+    `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>` +
+    `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>` +
     `</Relationships>`;
 
   const contentTypesXml =
@@ -353,6 +413,8 @@ export async function writeXlsxBytes(wb: Workbook): Promise<Uint8Array> {
     { name: 'xl/_rels/workbook.xml.rels', data: encoder.encode(wbRelsXml) },
     { name: 'xl/styles.xml', data: encoder.encode(stylesXml) },
     { name: 'xl/sharedStrings.xml', data: encoder.encode(sharedStringsXml) },
+    { name: 'docProps/core.xml', data: encoder.encode(buildXlsxCorePropsXml()) },
+    { name: 'docProps/app.xml', data: encoder.encode(buildXlsxAppPropsXml()) },
     ...sheetEntries,
   ]);
 }

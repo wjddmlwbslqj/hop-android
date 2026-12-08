@@ -43,6 +43,8 @@ export interface DocxParagraphStyle {
   marginRightHu?: number;
   indentHu?: number;
   pageBreakBefore?: boolean;
+  listType?: 'bullet' | 'number';
+  listLevel?: number;
 }
 
 export interface DocxParagraph {
@@ -55,6 +57,8 @@ export interface DocxTableCell {
   colSpan: number;
   rowSpan: number;
   mergedSkip: boolean;
+  fillColor?: string;
+  verticalAlign?: 'top' | 'center' | 'bottom';
   paragraphs: DocxParagraph[];
 }
 

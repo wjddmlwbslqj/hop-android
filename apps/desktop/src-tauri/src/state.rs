@@ -220,6 +220,39 @@ impl DocumentSessionManager {
         Ok(session.save_result())
     }
 
+    pub fn commit_staged_hwpx_save(
+        &mut self,
+        doc_id: &str,
+        staged_path: PathBuf,
+        target_path: PathBuf,
+        expected_revision: Option<u64>,
+        allow_external_overwrite: bool,
+    ) -> Result<SaveResult, String> {
+        let session = self.session_mut(doc_id)?;
+        session.check_revision(expected_revision)?;
+        if !allow_external_overwrite {
+            session.check_external_modification_for_path(&target_path)?;
+        }
+        let format = DocumentFormat::from_path(&target_path)?;
+        if format != DocumentFormat::Hwpx {
+            return Err(crate::ui_text::text("save.hwpxInvalid").to_string());
+        }
+        let bytes = std::fs::read(&staged_path).map_err(|e| {
+            crate::ui_text::text_with("save.stagingReadFailed", &[&staged_path.display(), &e])
+        })?;
+        if bytes.len() < 4 || &bytes[..4] != b"PK\x03\x04" {
+            return Err(crate::ui_text::text("save.hwpxInvalid").to_string());
+        }
+        let core = editable_core_from_bytes(
+            &bytes,
+            crate::ui_text::text("save.verifyFailed"),
+            crate::ui_text::text("save.convertFailed"),
+        )?;
+        session.finish_hwpx_save(target_path, &bytes, Some(core))?;
+        let _ = std::fs::remove_file(&staged_path);
+        Ok(session.save_result())
+    }
+
     pub fn commit_staged_docx_save(
         &mut self,
         doc_id: &str,
@@ -608,6 +641,26 @@ impl DocumentSession {
         }
         self.source_path = Some(target_path);
         self.source_format = DocumentFormat::Hwp;
+        self.refresh_source_fingerprint_from_bytes(bytes)?;
+        self.revision += 1;
+        self.dirty = false;
+        self.page_svg_cache.clear();
+        Ok(())
+    }
+
+    fn finish_hwpx_save(
+        &mut self,
+        target_path: PathBuf,
+        bytes: &[u8],
+        core_override: Option<DocumentCore>,
+    ) -> Result<(), String> {
+        atomic_write(&target_path, bytes)?;
+        if let Some(core) = core_override {
+            self.page_count = core.page_count();
+            self.core = Some(core);
+        }
+        self.source_path = Some(target_path);
+        self.source_format = DocumentFormat::Hwpx;
         self.refresh_source_fingerprint_from_bytes(bytes)?;
         self.revision += 1;
         self.dirty = false;
@@ -1117,6 +1170,81 @@ mod tests {
         assert_eq!(std::fs::read(&target_path).unwrap(), zip_bytes);
         assert!(!valid_staged.exists());
         assert_eq!(manager.session(&opened.doc_id).unwrap().source_format, DocumentFormat::Docx);
+    }
+
+    #[test]
+    fn commit_staged_hwpx_save_rejects_non_zip_and_updates_session() {
+        let mut manager = DocumentSessionManager::default();
+        let opened = manager.create_document().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let target_hwpx = dir.path().join("saved.hwpx");
+
+        let wrong_ext_staged = dir.path().join("wrong.tmp");
+        std::fs::write(&wrong_ext_staged, b"PK\x03\x04wrong").unwrap();
+        let ext_err = manager
+            .commit_staged_hwpx_save(
+                &opened.doc_id,
+                wrong_ext_staged,
+                dir.path().join("saved.hwp"),
+                Some(opened.revision),
+                false,
+            )
+            .unwrap_err();
+        assert!(ext_err.contains("HWPX"));
+
+        let invalid_staged = dir.path().join("bad.tmp");
+        std::fs::write(&invalid_staged, b"not a zip").unwrap();
+        let zip_err = manager
+            .commit_staged_hwpx_save(
+                &opened.doc_id,
+                invalid_staged,
+                target_hwpx.clone(),
+                Some(opened.revision),
+                false,
+            )
+            .unwrap_err();
+        assert!(zip_err.contains("HWPX"));
+
+        let corrupt_zip_staged = dir.path().join("corrupt.tmp");
+        std::fs::write(&corrupt_zip_staged, b"PK\x03\x04corrupt-hwpx").unwrap();
+        assert!(manager
+            .commit_staged_hwpx_save(
+                &opened.doc_id,
+                corrupt_zip_staged,
+                target_hwpx.clone(),
+                Some(opened.revision),
+                false,
+            )
+            .is_err());
+
+        let hwpx_bytes = manager
+            .session(&opened.doc_id)
+            .unwrap()
+            .core
+            .as_ref()
+            .unwrap()
+            .export_hwpx_native()
+            .unwrap();
+        assert!(hwpx_bytes.starts_with(b"PK\x03\x04"));
+
+        let valid_staged = dir.path().join("good.tmp");
+        std::fs::write(&valid_staged, &hwpx_bytes).unwrap();
+        let result = manager
+            .commit_staged_hwpx_save(
+                &opened.doc_id,
+                valid_staged.clone(),
+                target_hwpx.clone(),
+                Some(opened.revision),
+                false,
+            )
+            .unwrap();
+        assert_eq!(result.format, DocumentFormat::Hwpx);
+        assert_eq!(std::fs::read(&target_hwpx).unwrap(), hwpx_bytes);
+        assert!(!valid_staged.exists());
+        assert_eq!(
+            manager.session(&opened.doc_id).unwrap().source_format,
+            DocumentFormat::Hwpx
+        );
     }
 
     #[test]

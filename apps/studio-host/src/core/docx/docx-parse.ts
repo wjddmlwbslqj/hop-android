@@ -120,7 +120,10 @@ function parseRunStyle(rPr: XmlElement | null): DocxRunStyle {
   return style;
 }
 
-function parseParaStyle(pPr: XmlElement | null): { style: DocxParagraphStyle; styleId?: string } {
+function parseParaStyle(
+  pPr: XmlElement | null,
+  numberingMap?: Map<string, 'bullet' | 'number'>,
+): { style: DocxParagraphStyle; styleId?: string } {
   const style: DocxParagraphStyle = {};
   if (!pPr) return { style };
 
@@ -130,6 +133,16 @@ function parseParaStyle(pPr: XmlElement | null): { style: DocxParagraphStyle; st
 
   if (firstChild(pPr, 'pageBreakBefore') && parseBoolFlag(firstChild(pPr, 'pageBreakBefore')) !== false) {
     style.pageBreakBefore = true;
+  }
+
+  const numPr = firstChild(pPr, 'numPr');
+  if (numPr) {
+    const numId = attr(firstChild(numPr, 'numId'), 'val');
+    const ilvl = intAttr(firstChild(numPr, 'ilvl'), 'val');
+    if (numId && numId !== '0') {
+      style.listType = numberingMap?.get(numId) ?? (numId === '1' ? 'bullet' : 'number');
+      if (ilvl !== undefined && ilvl >= 0) style.listLevel = Math.min(6, ilvl);
+    }
   }
 
   const spacing = firstChild(pPr, 'spacing');
@@ -235,13 +248,41 @@ function extractImageFromRun(
   };
 }
 
+function parseNumberingMap(bytes: Uint8Array | undefined): Map<string, 'bullet' | 'number'> {
+  const numMap = new Map<string, 'bullet' | 'number'>();
+  if (!bytes) return numMap;
+  try {
+    const root = parseXml(decoder.decode(bytes));
+    const abstractKind = new Map<string, 'bullet' | 'number'>();
+    for (const absEl of childElements(root, 'abstractNum')) {
+      const absId = attr(absEl, 'abstractNumId');
+      if (!absId) continue;
+      const lvls = childElements(absEl, 'lvl');
+      const primaryLvl = lvls.find((l) => attr(l, 'ilvl') === '0') ?? lvls[0] ?? null;
+      const fmtVal = primaryLvl ? attr(firstChild(primaryLvl, 'numFmt'), 'val')?.toLowerCase() : undefined;
+      abstractKind.set(absId, fmtVal === 'bullet' ? 'bullet' : 'number');
+    }
+    for (const numEl of childElements(root, 'num')) {
+      const numId = attr(numEl, 'numId');
+      const absId = attr(firstChild(numEl, 'abstractNumId'), 'val');
+      if (numId && absId) {
+        numMap.set(numId, abstractKind.get(absId) ?? 'number');
+      }
+    }
+  } catch {
+    // Ignore optional numbering.xml parse failure.
+  }
+  return numMap;
+}
+
 function parseParagraph(
   pEl: XmlElement,
   styles: StyleMap,
   mediaByRelId: Map<string, { bytes: Uint8Array; target: string }>,
+  numberingMap: Map<string, 'bullet' | 'number'>,
 ): DocxParagraph {
   const pPr = firstChild(pEl, 'pPr');
-  const { style: ownPara, styleId } = parseParaStyle(pPr);
+  const { style: ownPara, styleId } = parseParaStyle(pPr, numberingMap);
   const baseStyle = (styleId && styles[styleId]) || styles.Normal;
   const runs: DocxRun[] = [];
   let pageBreakBefore = ownPara.pageBreakBefore === true || baseStyle?.para.pageBreakBefore === true;
@@ -287,6 +328,7 @@ function parseTable(
   tblEl: XmlElement,
   styles: StyleMap,
   mediaByRelId: Map<string, { bytes: Uint8Array; target: string }>,
+  numberingMap: Map<string, 'bullet' | 'number'>,
 ): DocxTable {
   const rows: DocxTableRow[] = [];
   for (const trEl of childElements(tblEl, 'tr')) {
@@ -298,6 +340,12 @@ function parseTable(
       const vMergeEl = firstChild(tcPr, 'vMerge');
       const vMergeVal = vMergeEl ? (attr(vMergeEl, 'val') ?? 'continue').toLowerCase() : null;
       const mergedContinue = vMergeVal === 'continue';
+
+      const shdFill = normalizeHexColor(attr(firstChild(tcPr, 'shd'), 'fill'));
+      const fillColor = shdFill && shdFill !== '#ffffff' ? shdFill : undefined;
+      const vAlignRaw = attr(firstChild(tcPr, 'vAlign'), 'val')?.toLowerCase();
+      const verticalAlign: 'top' | 'center' | 'bottom' | undefined =
+        vAlignRaw === 'top' || vAlignRaw === 'center' || vAlignRaw === 'bottom' ? vAlignRaw : undefined;
 
       if (mergedContinue && rows.length > 0) {
         for (let up = rows.length - 1; up >= 0; up -= 1) {
@@ -311,13 +359,17 @@ function parseTable(
         }
       }
 
-      const paragraphs = childElements(tcEl, 'p').map((pEl) => parseParagraph(pEl, styles, mediaByRelId));
+      const paragraphs = childElements(tcEl, 'p').map((pEl) =>
+        parseParagraph(pEl, styles, mediaByRelId, numberingMap),
+      );
       if (paragraphs.length === 0) paragraphs.push({ kind: 'paragraph', style: {}, runs: [] });
 
       cells.push({
         colSpan,
         rowSpan: 1,
         mergedSkip: mergedContinue,
+        ...(fillColor ? { fillColor } : {}),
+        ...(verticalAlign ? { verticalAlign } : {}),
         paragraphs,
       });
       for (let extra = 1; extra < colSpan; extra += 1) {
@@ -358,14 +410,15 @@ export async function parseDocxBytes(bytes: Uint8Array): Promise<DocxDocument> {
     throw new Error('Invalid DOCX file: word/document.xml is missing');
   }
   const styles = parseStyles(entries.get('word/styles.xml'));
+  const numberingMap = parseNumberingMap(entries.get('word/numbering.xml'));
   const { mediaByRelId } = parseRelationships(entries.get('word/_rels/document.xml.rels'), entries);
   const docRoot = parseXml(decoder.decode(docBytes));
   const body = firstChild(docRoot, 'body') ?? docRoot;
 
   const blocks: DocxBlock[] = [];
   for (const child of childElements(body)) {
-    if (child.local === 'p') blocks.push(parseParagraph(child, styles, mediaByRelId));
-    else if (child.local === 'tbl') blocks.push(parseTable(child, styles, mediaByRelId));
+    if (child.local === 'p') blocks.push(parseParagraph(child, styles, mediaByRelId, numberingMap));
+    else if (child.local === 'tbl') blocks.push(parseTable(child, styles, mediaByRelId, numberingMap));
   }
   const sectPr = firstChild(body, 'sectPr') ?? findDescendants(body, 'sectPr').at(-1) ?? null;
   return {

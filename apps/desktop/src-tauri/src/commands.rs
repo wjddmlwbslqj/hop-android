@@ -141,6 +141,42 @@ pub fn commit_staged_hwp_save(
 }
 
 #[tauri::command]
+pub fn prepare_staged_hwpx_save(app: AppHandle, target_path: String) -> Result<String, String> {
+    prepare_staged_file(
+        &app,
+        PathBuf::from(target_path),
+        ensure_hwpx_target_path,
+        staged_hwpx_save_path,
+    )
+}
+
+#[tauri::command]
+pub fn commit_staged_hwpx_save(
+    app: AppHandle,
+    doc_id: String,
+    staged_path: String,
+    target_path: String,
+    expected_revision: Option<u64>,
+    allow_external_overwrite: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<SaveResult, String> {
+    let target_path = PathBuf::from(target_path);
+    let result = state
+        .sessions
+        .lock()
+        .map_err(|_| crate::ui_text::text("session.lockFailed").to_string())?
+        .commit_staged_hwpx_save(
+            &doc_id,
+            PathBuf::from(staged_path),
+            target_path.clone(),
+            expected_revision,
+            allow_external_overwrite.unwrap_or(false),
+        )?;
+    let _ = recent_documents::record_document(&app, &target_path);
+    Ok(result)
+}
+
+#[tauri::command]
 pub fn prepare_staged_docx_save(app: AppHandle, target_path: String) -> Result<String, String> {
     prepare_staged_file(
         &app,
@@ -480,6 +516,19 @@ fn staged_hwp_save_path(target_path: &Path) -> Result<PathBuf, String> {
     staged_sibling_path(target_path, ".hop-save-", ".tmp")
 }
 
+fn ensure_hwpx_target_path(path: &Path) -> Result<(), String> {
+    ensure_target_parent(path, crate::ui_text::text("path.saveContext"))?;
+    let format = DocumentFormat::from_path(path)?;
+    if format != DocumentFormat::Hwpx {
+        return Err(crate::ui_text::text("save.hwpxInvalid").to_string());
+    }
+    Ok(())
+}
+
+fn staged_hwpx_save_path(target_path: &Path) -> Result<PathBuf, String> {
+    staged_sibling_path(target_path, ".hop-hwpx-save-", ".tmp")
+}
+
 fn ensure_docx_target_path(path: &Path) -> Result<(), String> {
     ensure_target_parent(path, crate::ui_text::text("path.saveContext"))?;
     let format = DocumentFormat::from_path(path)?;
@@ -690,5 +739,21 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .starts_with("saved.docx.hop-docx-save-"));
+    }
+
+    #[test]
+    fn ensure_hwpx_target_path_accepts_hwpx_and_rejects_hwp() {
+        let dir = tempfile::tempdir().unwrap();
+        let hwpx = dir.path().join("saved.hwpx");
+        assert!(ensure_hwpx_target_path(&hwpx).is_ok());
+        assert!(ensure_hwpx_target_path(&dir.path().join("saved.hwp")).is_err());
+
+        let staged_path = staged_hwpx_save_path(&hwpx).unwrap();
+        assert_eq!(staged_path.parent(), hwpx.parent());
+        assert!(staged_path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("saved.hwpx.hop-hwpx-save-"));
     }
 }

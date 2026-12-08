@@ -49,6 +49,7 @@ vi.mock('@/core/wasm-bridge', () => ({
     }));
     createNewDocumentMock = vi.fn(() => ({ pageCount: 1, fontsUsed: [] }));
     exportHwpMock = vi.fn(() => new Uint8Array([1, 2, 3]));
+    exportHwpxMock = vi.fn(() => new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
     sourceFormat = 'hwp';
     requiresPasswordForSave = false;
     paragraphs = [''];
@@ -130,6 +131,10 @@ vi.mock('@/core/wasm-bridge', () => ({
 
     exportHwp() {
       return this.exportHwpMock();
+    }
+
+    exportHwpx() {
+      return this.exportHwpxMock();
     }
 
     getSourceFormat() {
@@ -546,11 +551,11 @@ describe('TauriBridge', () => {
     expect(invokeMock).toHaveBeenNthCalledWith(2, 'clear_recent_documents', {});
   });
 
-  it('routes direct save for HWPX sources through Save As', async () => {
+  it('routes direct save for HWPX sources through native staged HWPX save', async () => {
     const bridge = new TauriBridge();
     const handle = writeHandle();
-    saveMock.mockResolvedValueOnce('/tmp/converted-source');
     fsOpenMock.mockResolvedValueOnce(handle);
+    statMock.mockResolvedValue({ size: 4, isFile: true, mtime: new Date('2026-04-23T00:00:00.000Z') });
     applyOpenResult(bridge, {
       docId: 'doc-1',
       fileName: 'source.hwpx',
@@ -565,14 +570,14 @@ describe('TauriBridge', () => {
       if (command === 'check_external_modification') {
         return { changed: false };
       }
-      if (command === 'prepare_staged_hwp_save') {
-        return '/tmp/converted-source.hwp.hop-save-1.tmp';
+      if (command === 'prepare_staged_hwpx_save') {
+        return '/tmp/source.hwpx.hop-hwpx-save-1.tmp';
       }
-      if (command === 'commit_staged_hwp_save') {
+      if (command === 'commit_staged_hwpx_save') {
         return {
           docId: 'doc-1',
-          sourcePath: '/tmp/converted-source.hwp',
-          format: 'hwp',
+          sourcePath: '/tmp/source.hwpx',
+          format: 'hwpx',
           revision: 2,
           dirty: false,
           warnings: [],
@@ -586,18 +591,15 @@ describe('TauriBridge', () => {
 
     const saved = await bridge.saveDocumentFromCommand();
 
-    expect(saveMock).toHaveBeenCalledWith({
-      defaultPath: 'source.hwp',
-      filters: [{ name: 'HWP 문서', extensions: ['hwp'] }],
-    });
+    expect(saveMock).not.toHaveBeenCalled();
     expect(saved).toMatchObject({
       docId: 'doc-1',
-      sourcePath: '/tmp/converted-source.hwp',
-      format: 'hwp',
+      sourcePath: '/tmp/source.hwpx',
+      format: 'hwpx',
       dirty: false,
     });
-    expect(handle.write).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]));
-    expect(removeMock).toHaveBeenCalledWith('/tmp/converted-source.hwp.hop-save-1.tmp');
+    expect(handle.write).toHaveBeenCalledWith(new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
+    expect(removeMock).toHaveBeenCalledWith('/tmp/source.hwpx.hop-hwpx-save-1.tmp');
   });
 
   it.each([false, true])('saves HWP bytes through native state with encryption guard %s', async (encrypted) => {
@@ -1263,7 +1265,7 @@ describe('TauriBridge', () => {
     expect(new TextDecoder().decode(entries.get('word/document.xml'))).toContain('Editable DOCX');
   });
 
-  it('converts between docx and hwp formats using saveDocumentAsFormatFromCommand', async () => {
+  it('converts between docx, hwp, and hwpx formats using saveDocumentAsFormatFromCommand', async () => {
     const bridge = new TauriBridge();
     applyOpenResult(bridge, nativeOpenResult({
       docId: 'doc-1',
@@ -1271,7 +1273,10 @@ describe('TauriBridge', () => {
       sourcePath: '/tmp/draft.hwp',
       format: 'hwp',
     }));
-    saveMock.mockResolvedValueOnce('/tmp/draft-out').mockResolvedValueOnce('/tmp/draft-back');
+    saveMock
+      .mockResolvedValueOnce('/tmp/draft-out')
+      .mockResolvedValueOnce('/tmp/draft-back')
+      .mockResolvedValueOnce('/tmp/draft-back');
     let stagedSize = 0;
     statMock.mockImplementation(async () => ({
       size: stagedSize,
@@ -1292,7 +1297,17 @@ describe('TauriBridge', () => {
       }),
       close: vi.fn(async () => undefined),
     };
-    fsOpenMock.mockResolvedValueOnce(docxWrite).mockResolvedValueOnce(hwpWrite);
+    const hwpxWrite = {
+      write: vi.fn(async (bytes: Uint8Array) => {
+        stagedSize = bytes.byteLength;
+        return bytes.byteLength;
+      }),
+      close: vi.fn(async () => undefined),
+    };
+    fsOpenMock
+      .mockResolvedValueOnce(docxWrite)
+      .mockResolvedValueOnce(hwpWrite)
+      .mockResolvedValueOnce(hwpxWrite);
     invokeMock.mockImplementation(async (command: string, args: Record<string, unknown>) => {
       if (command === 'check_external_modification') return { changed: false };
       if (command === 'prepare_staged_docx_save') {
@@ -1308,6 +1323,13 @@ describe('TauriBridge', () => {
       }
       if (command === 'commit_staged_hwp_save') {
         return { docId: 'doc-1', sourcePath: args.targetPath, format: 'hwp', revision: 3, dirty: false, warnings: [] };
+      }
+      if (command === 'prepare_staged_hwpx_save') {
+        stagedSize = 0;
+        return '/tmp/draft-back.hwpx.tmp';
+      }
+      if (command === 'commit_staged_hwpx_save') {
+        return { docId: 'doc-1', sourcePath: args.targetPath, format: 'hwpx', revision: 4, dirty: false, warnings: [] };
       }
       if (command === 'note_finder_recent_document') return undefined;
       throw new Error(`unexpected command ${command}`);
@@ -1328,6 +1350,14 @@ describe('TauriBridge', () => {
     });
     expect(savedHwp?.format).toBe('hwp');
     expect(bridge.getSourceFormat()).toBe('hwp');
+
+    const savedHwpx = await bridge.saveDocumentAsFormatFromCommand('hwpx');
+    expect(saveMock).toHaveBeenNthCalledWith(3, {
+      defaultPath: 'draft-back.hwpx',
+      filters: [{ name: 'HWPX 문서', extensions: ['hwpx'] }],
+    });
+    expect(savedHwpx?.format).toBe('hwpx');
+    expect(bridge.getSourceFormat()).toBe('hwpx');
   });
 
   it('creates a blank docx document with createNewDocxDocumentAsync', async () => {

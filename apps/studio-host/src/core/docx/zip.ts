@@ -148,6 +148,8 @@ export async function writeZipEntries(entries: readonly ZipEntryInput[]): Promis
     lv.setUint16(4, 20, true);
     lv.setUint16(6, UTF8_FLAG, true);
     lv.setUint16(8, method, true);
+    lv.setUint16(10, 0x0000, true);
+    lv.setUint16(12, 0x5421, true);
     lv.setUint32(14, crc, true);
     lv.setUint32(18, payload.byteLength, true);
     lv.setUint32(22, entry.data.byteLength, true);
@@ -163,6 +165,8 @@ export async function writeZipEntries(entries: readonly ZipEntryInput[]): Promis
     cv.setUint16(6, 20, true);
     cv.setUint16(8, UTF8_FLAG, true);
     cv.setUint16(10, method, true);
+    cv.setUint16(12, 0x0000, true);
+    cv.setUint16(14, 0x5421, true);
     cv.setUint32(16, crc, true);
     cv.setUint32(20, payload.byteLength, true);
     cv.setUint32(24, entry.data.byteLength, true);

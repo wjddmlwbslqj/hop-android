@@ -89,6 +89,8 @@ export interface DocxWasmNativeDoc {
     end: number,
     propsJson: string,
   ): string;
+  ensureDefaultBullet?(bulletChar: string): number;
+  setCellProperties?(sec: number, parentPara: number, controlIdx: number, cellIdx: number, json: string): string;
 }
 
 export async function isDocxBytes(bytes: Uint8Array): Promise<boolean> {
@@ -102,7 +104,11 @@ export async function isDocxBytes(bytes: Uint8Array): Promise<boolean> {
 }
 
 function nativeDocOf(wasm: DocxWasmTarget): DocxWasmNativeDoc {
-  return (wasm.doc ?? (wasm as unknown as DocxWasmNativeDoc));
+  const candidate = wasm as unknown as {
+    borrowDocumentHandle?: () => DocxWasmNativeDoc | null;
+    doc?: DocxWasmNativeDoc;
+  };
+  return candidate.borrowDocumentHandle?.() ?? candidate.doc ?? (wasm as unknown as DocxWasmNativeDoc);
 }
 
 function buildCharFormatPayload(doc: DocxWasmNativeDoc, style: DocxRunStyle): Record<string, unknown> {
@@ -122,7 +128,7 @@ function buildCharFormatPayload(doc: DocxWasmNativeDoc, style: DocxRunStyle): Re
   return payload;
 }
 
-function buildParaFormatPayload(style: DocxParagraphStyle): Record<string, unknown> {
+function buildParaFormatPayload(doc: DocxWasmNativeDoc, style: DocxParagraphStyle): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
   if (style.alignment) payload.alignment = style.alignment;
   if (style.lineSpacingPercent && style.lineSpacingPercent > 0) {
@@ -133,6 +139,15 @@ function buildParaFormatPayload(style: DocxParagraphStyle): Record<string, unkno
   if (style.marginLeftHu !== undefined) payload.marginLeft = Math.round(style.marginLeftHu * 2);
   if (style.marginRightHu !== undefined) payload.marginRight = Math.round(style.marginRightHu * 2);
   if (style.indentHu !== undefined) payload.indent = Math.round(style.indentHu * 2);
+  if (style.listType === 'bullet') {
+    payload.headType = 'Bullet';
+    payload.numberingId = typeof doc.ensureDefaultBullet === 'function' ? doc.ensureDefaultBullet('●') : 1;
+    payload.paraLevel = Math.max(0, Math.min(6, Math.trunc(style.listLevel ?? 0)));
+  } else if (style.listType === 'number') {
+    payload.headType = 'Number';
+    payload.numberingId = 1;
+    payload.paraLevel = Math.max(0, Math.min(6, Math.trunc(style.listLevel ?? 0)));
+  }
   return payload;
 }
 
@@ -141,7 +156,7 @@ function populateParagraph(
   paraIdx: number,
   paragraph: DocxParagraph,
 ): void {
-  const paraProps = buildParaFormatPayload(paragraph.style);
+  const paraProps = buildParaFormatPayload(doc, paragraph.style);
   if (Object.keys(paraProps).length > 0) {
     doc.applyParaFormat(0, paraIdx, JSON.stringify(paraProps));
   }
@@ -221,13 +236,26 @@ function populateTable(
       const cellIdx = cellIndexAt.get(`${r}:${c}`);
       if (cellIdx === undefined) continue;
 
+      const cellPropsPayload: Record<string, unknown> = {};
+      if (cell.fillColor) {
+        cellPropsPayload.fillType = 'solid';
+        cellPropsPayload.fillColor = cell.fillColor;
+      }
+      if (cell.verticalAlign) {
+        cellPropsPayload.verticalAlign =
+          cell.verticalAlign === 'top' ? 0 : cell.verticalAlign === 'center' ? 1 : 2;
+      }
+      if (Object.keys(cellPropsPayload).length > 0 && typeof doc.setCellProperties === 'function') {
+        doc.setCellProperties(0, tablePara, ci, cellIdx, JSON.stringify(cellPropsPayload));
+      }
+
       for (let p = 0; p < cell.paragraphs.length; p += 1) {
         if (p > 0) {
           const prevTextLen = cell.paragraphs[p - 1].runs.map((it) => it.text).join('').length;
           doc.splitParagraphInCell(0, tablePara, ci, cellIdx, p - 1, prevTextLen);
         }
         const cellPara = cell.paragraphs[p];
-        const cellParaProps = buildParaFormatPayload(cellPara.style);
+        const cellParaProps = buildParaFormatPayload(doc, cellPara.style);
         if (Object.keys(cellParaProps).length > 0) {
           doc.applyParaFormatInCell(0, tablePara, ci, cellIdx, p, JSON.stringify(cellParaProps));
         }
