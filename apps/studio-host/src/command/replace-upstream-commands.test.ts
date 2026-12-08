@@ -23,6 +23,7 @@ import { selectionPaneCommand } from '../host/deckcraft/selection-pane';
 import { slideSorterCommand } from '../host/deckcraft/slide-sorter';
 import { slideshowCommand } from '../host/deckcraft/slideshow';
 import { viewSpreadsheetCommand } from '../spreadsheet/spreadsheet-commands';
+import { viewPresentationCommand } from '../presentation/presentation-commands';
 import { editCommands } from './commands/edit';
 import { fileCommands } from './commands/file';
 import { tableCommands } from './commands/table';
@@ -46,6 +47,7 @@ const productionCommandGroups = [
     selectionPaneCommand,
     gridGuidesCommand,
     viewSpreadsheetCommand,
+    viewPresentationCommand,
   ],
   [...formatCommands, ...formatPowerupCommands],
   insertCommands,

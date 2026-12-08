@@ -20,6 +20,11 @@ import {
 } from './docx';
 import { loadDocumentForOpen } from './document-open';
 import { isSpreadsheetFileName, isXlsxZipBytes } from '../spreadsheet/io/spreadsheet-files';
+import {
+  isLegacyPptOleBytes,
+  isPptxZipBytes,
+  isPresentationFileName,
+} from '../presentation/io/presentation-files';
 import { detectDesktopPlatform } from './platform';
 import { beginLoadingOverlay, yieldToNextPaint } from '../ui/loading-overlay';
 import { t } from '../hop-i18n';
@@ -160,7 +165,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
           ? { multiple: false }
           : {
               multiple: false,
-              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx', 'xlsx', 'csv', 'tsv'] }],
+              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx', 'xlsx', 'csv', 'tsv', 'pptx', 'ppt'] }],
             },
       );
       if (!selected || Array.isArray(selected)) return null;
@@ -197,6 +202,12 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
         const { bytes } = await this.readFileForOpen(normalizedPath);
         const fileName = options?.fileName?.trim() || this.extractFileNameFromUri(normalizedPath);
         window.dispatchEvent(new CustomEvent('hop-open-spreadsheet-bytes', { detail: { bytes, fileName } }));
+        return null;
+      }
+      if (isPresentationFileName(normalizedPath)) {
+        const { bytes } = await this.readFileForOpen(normalizedPath);
+        const fileName = options?.fileName?.trim() || this.extractFileNameFromUri(normalizedPath);
+        window.dispatchEvent(new CustomEvent('hop-open-presentation-bytes', { detail: { bytes, fileName } }));
         return null;
       }
 
@@ -938,7 +949,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       }
     })();
     const lastSegment = decoded.split(/[/:]/).filter(Boolean).pop() || '';
-    if (/\.(hwp|hwpx|docx)$/i.test(lastSegment)) {
+    if (/\.(hwp|hwpx|docx|xlsx|csv|tsv|pptx|ppt)$/i.test(lastSegment)) {
       return lastSegment;
     }
     return 'document.hwp';
@@ -958,6 +969,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     );
     if (isSpreadsheetFileName(fileName) || (await isXlsxZipBytes(bytes))) {
       window.dispatchEvent(new CustomEvent('hop-open-spreadsheet-bytes', { detail: { bytes, fileName } }));
+      return null;
+    }
+    if (isPresentationFileName(fileName) || (await isPptxZipBytes(bytes)) || isLegacyPptOleBytes(bytes)) {
+      window.dispatchEvent(new CustomEvent('hop-open-presentation-bytes', { detail: { bytes, fileName } }));
       return null;
     }
     const previousDocId = this.docId;

@@ -123,7 +123,7 @@ test('patchAndroidProject re-patches a MainActivity generated before the text ac
     await writeFile(
       join(mainDir, 'AndroidManifest.xml'),
       `<manifest><application><activity android:name=".MainActivity">
-<intent-filter><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/x-hwp" /><data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" /><data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /><data android:mimeType="text/csv" /><data android:mimeType="text/tab-separated-values" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/x-hwp" /><data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" /><data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /><data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" /><data android:mimeType="text/csv" /><data android:mimeType="text/tab-separated-values" /></intent-filter>
 <intent-filter><action android:name="android.intent.action.SEND" /></intent-filter>
 </activity></application></manifest>
 `,
@@ -178,7 +178,7 @@ test('patchAndroidProject upgrades a pre-DOCX manifest with DOCX VIEW filter ide
       `package net.golbin.hop
 
 class MainActivity : TauriActivity() {
-  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx")
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx") endsWith(".pptx")
 }
 `,
     );
@@ -262,7 +262,7 @@ test('patchAndroidProject upgrades pre-XLSX manifest with XLSX/CSV/TSV VIEW filt
       `package net.golbin.hop
 
 class MainActivity : TauriActivity() {
-  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx")
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx") endsWith(".pptx")
 }
 `,
     );
@@ -273,6 +273,54 @@ class MainActivity : TauriActivity() {
     assert.match(manifest, /application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet/);
     assert.match(manifest, /text\/csv/);
     assert.match(manifest, /text\/tab-separated-values/);
+    const second = patchAndroidProject(mainDir);
+    assert.deepEqual(second, { manifestChanged: false, filePathsChanged: false, activityChanged: false });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('patchAndroidProject upgrades pre-PPTX manifest and MainActivity with PPTX/PPT VIEW filters idempotently', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hop-android-pptx-upgrade-'));
+  try {
+    const mainDir = join(root, 'app/src/main');
+    const javaPkgDir = join(mainDir, 'java/net/golbin/hop');
+    await mkdir(javaPkgDir, { recursive: true });
+    await mkdir(join(mainDir, 'res/xml'), { recursive: true });
+    await writeFile(
+      join(mainDir, 'AndroidManifest.xml'),
+      `<manifest><application><activity android:name=".MainActivity">
+<intent-filter><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/x-hwp" /><data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" /><data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.SEND" /></intent-filter>
+</activity></application></manifest>
+`,
+    );
+    await writeFile(
+      join(mainDir, 'res/xml/file_paths.xml'),
+      '<paths><files-path name="hop_files" path="." /><cache-path name="hop_cache" path="." /></paths>\n',
+    );
+    await writeFile(
+      join(javaPkgDir, 'MainActivity.kt'),
+      `package net.golbin.hop
+
+class MainActivity : TauriActivity() {
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx")
+}
+`,
+    );
+
+    const first = patchAndroidProject(mainDir);
+    assert.deepEqual(first, { manifestChanged: true, filePathsChanged: false, activityChanged: true });
+    const manifest = await readFile(join(mainDir, 'AndroidManifest.xml'), 'utf8');
+    assert.match(
+      manifest,
+      /application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation/,
+    );
+    assert.match(manifest, /application\/vnd\.ms-powerpoint/);
+    const activity = await readFile(join(javaPkgDir, 'MainActivity.kt'), 'utf8');
+    assert.match(activity, /endsWith\("\.pptx"\)/);
+    assert.match(activity, /endsWith\("\.ppt"\)/);
+    assert.match(activity, /endsWith\("\.xlsx"\)/);
     const second = patchAndroidProject(mainDir);
     assert.deepEqual(second, { manifestChanged: false, filePathsChanged: false, activityChanged: false });
   } finally {

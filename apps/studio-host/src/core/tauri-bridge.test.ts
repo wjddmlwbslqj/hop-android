@@ -407,7 +407,7 @@ describe('TauriBridge', () => {
 
     expect(openMock).toHaveBeenCalledWith({
       multiple: false,
-      filters: [{ name: '지원 문서 (HWP/HWPX/DOCX)', extensions: ['hwp', 'hwpx', 'docx', 'xlsx', 'csv', 'tsv'] }],
+      filters: [{ name: '지원 문서 (HWP/HWPX/DOCX)', extensions: ['hwp', 'hwpx', 'docx', 'xlsx', 'csv', 'tsv', 'pptx', 'ppt'] }],
     });
     expect(loaded?.message).toBe('dialog.hwpx — 3페이지');
   });
@@ -1420,6 +1420,28 @@ describe('TauriBridge', () => {
     const entries = await readZipEntries(written);
     expect(entries.has('word/document.xml')).toBe(true);
     expect(new TextDecoder().decode(entries.get('word/document.xml'))).toContain('Android DOCX');
+  });
+
+  it('routes .pptx files opened via openDocumentByPath to the presentation workspace event', async () => {
+    const bridge = new TauriBridge();
+    const dispatched: Array<{ type: string; detail: { bytes: Uint8Array; fileName: string } }> = [];
+    (globalThis as { window?: unknown }).window = {
+      dispatchEvent: (ev: CustomEvent<{ bytes: Uint8Array; fileName: string }>) => {
+        dispatched.push({ type: ev.type, detail: ev.detail });
+        return true;
+      },
+    };
+    const fakePptx = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
+    statMock.mockResolvedValue({ size: fakePptx.byteLength, isFile: true, mtime: new Date('2026-04-23T00:00:00.000Z') });
+    fsOpenMock.mockResolvedValueOnce(readHandle(fakePptx));
+
+    const result = await bridge.openDocumentByPath('/tmp/deck.pptx');
+
+    expect(result).toBeNull();
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]?.type).toBe('hop-open-presentation-bytes');
+    expect(dispatched[0]?.detail.fileName).toBe('deck.pptx');
+    expect(dispatched[0]?.detail.bytes).toEqual(fakePptx);
   });
 });
 

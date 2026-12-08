@@ -18,6 +18,7 @@
           <div class="md-item disabled" data-cmd="file:new-doc"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="command.file.newDoc.label">새로 만들기</span></div>
           <div class="md-item" data-cmd="file:new-docx"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newDocx">새 Word(DOCX) 문서</span></div>
           <div class="md-item" data-cmd="file:new-spreadsheet"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newSpreadsheet">새 스프레드시트</span></div>
+          <div class="md-item" data-cmd="file:new-presentation"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newPresentation">새 프레젠테이션</span></div>
           <div class="md-item" data-cmd="file:new-window"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.newWindow">새 창</span><span class="md-shortcut">Ctrl+Shift+N</span></div>
           <div class="md-item" data-cmd="file:open"><span class="md-icon"></span><span class="md-label" data-i18n="command.file.open.label">열기</span><span class="md-shortcut">Ctrl+O</span></div>
           <div class="md-item" data-cmd="file:open-recent"><span class="md-icon"></span><span class="md-label" data-i18n="menu.file.label.x625d99">최근 문서</span><span class="md-shortcut">Ctrl+Alt+O</span></div>
@@ -111,6 +112,7 @@
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:dark-pages"><span class="md-icon"></span><span class="md-label" data-i18n="hop.view.darkPages">어두운 페이지 배경</span></div>
           <div class="md-item" role="menuitemcheckbox" data-cmd="view:focus-mode"><span class="md-icon"></span><span class="md-label" data-i18n="hop.view.focusMode">집중 읽기 모드</span></div>
           <div class="md-item" data-cmd="view:spreadsheet"><span class="md-icon"></span><span class="md-label" data-i18n="hop.appSwitcher.sheet">시트</span><span class="md-shortcut">Alt+Shift+G</span></div>
+          <div class="md-item" data-cmd="view:presentation"><span class="md-icon"></span><span class="md-label" data-i18n="hop.appSwitcher.slides">슬라이드</span><span class="md-shortcut">Alt+Shift+P</span></div>
           <div class="md-sep"></div>
           <div class="md-item" data-cmd="tools:word-count"><span class="md-icon"></span><span class="md-label" data-i18n="hop.wordCount.title">문서 통계</span></div>
           <div class="md-item" data-cmd="tools:read-aloud"><span class="md-icon"></span><span class="md-label" data-i18n="hop.readAloud.title">소리 내어 읽기</span></div>
@@ -427,6 +429,7 @@
       <div id="hop-app-switcher" class="hop-app-switcher" role="group">
         <button type="button" class="hop-app-switch-btn is-active" data-app-target="document">📄 <span data-i18n="hop.appSwitcher.document">문서</span></button>
         <button type="button" class="hop-app-switch-btn" data-app-target="spreadsheet">📊 <span data-i18n="hop.appSwitcher.sheet">시트</span></button>
+        <button type="button" class="hop-app-switch-btn" data-app-target="presentation">📽️ <span data-i18n="hop.appSwitcher.slides">슬라이드</span></button>
       </div>
     </div>
 
@@ -510,7 +513,7 @@
         <button class="tb-btn" data-cmd="page:insert-field-filename" title="파일 이름 삽입" data-i18n-title="command.page.insertFieldFilename.tooltip"><span class="tb-icon-text">F</span><span class="tb-label" data-i18n="command.page.insertFieldFilename.toolbarLabel">파일명</span></button>
       </div>
       <!-- 파일 열기 (숨김) -->
-      <input type="file" id="file-input" accept=".hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv" style="display:none" />
+      <input type="file" id="file-input" accept=".hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv,.pptx,.ppt" style="display:none" />
     </div>
 
     <!-- 서식 도구 모음 (style bar) -->

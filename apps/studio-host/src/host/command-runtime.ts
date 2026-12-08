@@ -30,6 +30,7 @@ import { selectionPaneCommand } from './deckcraft/selection-pane';
 import { slideSorterCommand } from './deckcraft/slide-sorter';
 import { slideshowCommand } from './deckcraft/slideshow';
 import { viewSpreadsheetCommand } from '../spreadsheet/spreadsheet-commands';
+import { viewPresentationCommand } from '../presentation/presentation-commands';
 import { t } from '../hop-i18n';
 
 interface CommandRuntimeDependencies {
@@ -68,6 +69,7 @@ const commandContributions: readonly CommandDef[][] = [
     selectionPaneCommand,
     gridGuidesCommand,
     viewSpreadsheetCommand,
+    viewPresentationCommand,
   ],
   [...formatCommands, ...formatPowerupCommands],
   insertCommands,

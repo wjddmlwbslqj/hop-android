@@ -23,6 +23,7 @@ export const TELL_ME_SUGGESTED_IDS: readonly string[] = [
   'view:selection-pane',
   'design:themes',
   'view:spreadsheet',
+  'view:presentation',
   'file:export-markdown',
   'file:save-as-hwpx',
   'edit:find-replace',
@@ -66,6 +67,7 @@ const TELL_ME_SYNONYMS: Record<string, string> = {
   'file:new-doc': 'new hwp document 새 한글 문서',
   'file:new-docx': 'new docx word document 새 워드 문서',
   'file:new-spreadsheet': 'new spreadsheet xlsx excel sheet 새 스프레드시트 엑셀 시트 표 계산',
+  'file:new-presentation': 'new presentation ppt pptx slides deck 새 프레젠테이션 파워포인트 슬라이드 발표',
   'file:save': 'save 저장',
   'file:save-as': 'save as 다른 이름으로 저장',
   'file:save-as-docx': 'convert export docx 워드 저장 변환',
@@ -86,6 +88,7 @@ const TELL_ME_SYNONYMS: Record<string, string> = {
   'view:grid-guides': 'grid guides crosshair snap 눈금선 안내선 가이드 격자',
   'design:themes': 'design theme color palette font scheme 디자인 테마 색상표 스타일',
   'view:spreadsheet': 'spreadsheet excel xlsx csv sheet formula chart 스프레드시트 엑셀 시트 표 계산 차트',
+  'view:presentation': 'presentation ppt pptx slides deck presenter 파워포인트 슬라이드 발표 프레젠테이션',
 };
 
 export function keywordsForCommand(id: string, label: string, shortcut?: string): string {

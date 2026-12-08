@@ -9,6 +9,7 @@ import {
   type DocumentTemplateId,
 } from '../host/wordcraft/document-templates';
 import type { SampleWorkbookId } from '../spreadsheet/engine/sample-workbooks';
+import type { SampleDeckId } from '../presentation/model/sample-decks';
 
 type HomeScreenBridge = Partial<Pick<
   DesktopBridgeApi,
@@ -22,6 +23,7 @@ interface HomeScreenActions {
   createNewDocxDocument?: () => void;
   createFromTemplate?: (templateId: DocumentTemplateId, format: 'docx' | 'hwp') => void;
   openSpreadsheet?: (sampleId?: SampleWorkbookId) => void;
+  openPresentation?: (sampleId?: SampleDeckId) => void;
   onBeforeDocumentReplace?: () => void;
   onDocumentLoaded(payload: unknown): void;
   setMessage(message: string): void;
@@ -75,10 +77,54 @@ export class HomeScreen {
       this.createHero(),
       this.createTemplatesSection(),
       this.createSpreadsheetSection(),
+      this.createPresentationSection(),
       this.createRecentSection(),
       this.createDropHint(),
     );
     return root;
+  }
+
+  private createPresentationSection(): HTMLElement {
+    const section = document.createElement('section');
+    section.className = 'home-slide-section';
+
+    const header = document.createElement('div');
+    header.className = 'home-section-header';
+    const heading = document.createElement('h2');
+    heading.className = 'home-section-title';
+    heading.textContent = t('hop.slides.title');
+    header.appendChild(heading);
+
+    const grid = document.createElement('div');
+    grid.className = 'home-slide-grid';
+    const samples: Array<{ id: SampleDeckId; icon: string; titleKey: Parameters<typeof t>[0]; descKey: Parameters<typeof t>[0] }> = [
+      { id: 'pitch', icon: '🚀', titleKey: 'hop.slides.samplePitch', descKey: 'hop.slides.samplePitchDesc' },
+      { id: 'report', icon: '📊', titleKey: 'hop.slides.sampleReport', descKey: 'hop.slides.sampleReportDesc' },
+      { id: 'lecture', icon: '🎓', titleKey: 'hop.slides.sampleLecture', descKey: 'hop.slides.sampleLectureDesc' },
+    ];
+    for (const s of samples) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'home-slide-card';
+      card.dataset.slideSample = s.id;
+      const iconEl = document.createElement('span');
+      iconEl.className = 'home-template-icon';
+      iconEl.textContent = s.icon;
+      const titleEl = document.createElement('span');
+      titleEl.className = 'home-action-title';
+      titleEl.textContent = t(s.titleKey);
+      const descEl = document.createElement('span');
+      descEl.className = 'home-action-description';
+      descEl.textContent = t(s.descKey);
+      card.append(iconEl, titleEl, descEl);
+      card.addEventListener('click', () => {
+        this.actions.openPresentation?.(s.id);
+      });
+      grid.appendChild(card);
+    }
+
+    section.append(header, grid);
+    return section;
   }
 
   private createSpreadsheetSection(): HTMLElement {
@@ -221,6 +267,9 @@ export class HomeScreen {
       }),
       this.createActionButton(t('hop.sheet.newActionTitle'), t('hop.sheet.newActionDesc'), () => {
         this.actions.openSpreadsheet?.('blank');
+      }),
+      this.createActionButton(t('hop.slides.newActionTitle'), t('hop.slides.newActionDesc'), () => {
+        this.actions.openPresentation?.('blank');
       }),
     );
     hero.append(title, subtitle, actions);

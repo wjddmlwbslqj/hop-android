@@ -61,6 +61,8 @@ const hopShortcuts: [ShortcutDef, string][] = [
   [{ key: 'F5', shift: true }, 'view:slideshow'],
   [{ key: 'g', code: 'KeyG', alt: true, shift: true }, 'view:spreadsheet'],
   [{ key: 'ㅎ', code: 'KeyG', alt: true, shift: true }, 'view:spreadsheet'],
+  [{ key: 'p', code: 'KeyP', alt: true, shift: true }, 'view:presentation'],
+  [{ key: 'ㅔ', code: 'KeyP', alt: true, shift: true }, 'view:presentation'],
 ];
 
 const hopShortcutKeys = new Set(hopShortcuts.map(([shortcut]) => shortcutKey(shortcut)));
@@ -111,6 +113,8 @@ const NO_DOCUMENT_SHORTCUT_COMMANDS = new Set([
   'tools:tell-me',
   'view:spreadsheet',
   'file:new-spreadsheet',
+  'view:presentation',
+  'file:new-presentation',
 ]);
 
 export function matchGlobalShortcut(

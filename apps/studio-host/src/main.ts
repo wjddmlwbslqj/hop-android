@@ -77,6 +77,12 @@ import {
   type SheetTableSnapshot,
   type TableInputHandlerLike,
 } from './spreadsheet/table-insert';
+import {
+  mountPresentationHost,
+  type PresentationHostController,
+} from './presentation/ui/slide-host';
+import { OPEN_PRESENTATION_EVENT } from './presentation/presentation-commands';
+import { isPresentationFileName } from './presentation/io/presentation-files';
 
 const wasm = createBridge();
 const eventBus = new EventBus();
@@ -111,6 +117,7 @@ let tabManager: DocumentTabManager | null = null;
 let androidIme: AndroidImeController | null = null;
 let formatMode: DocumentFormatModeController | null = null;
 let sheetHost: SheetHostController | null = null;
+let presentationHost: PresentationHostController | null = null;
 let tableSheetPane: TableSheetPaneController | null = null;
 let activeDocumentGeneration = 0;
 
@@ -170,6 +177,12 @@ async function initialize(): Promise<void> {
         if (sampleId && sampleId !== 'blank') sheetHost.openSample(sampleId);
         else sheetHost.openBlank();
         syncAppSwitcherUi('spreadsheet');
+      },
+      openPresentation: (sampleId) => {
+        if (!presentationHost) return;
+        if (sampleId && sampleId !== 'blank') presentationHost.openSample(sampleId);
+        else presentationHost.openBlank();
+        syncAppSwitcherUi('presentation');
       },
       onBeforeDocumentReplace: () => {
         tabManager?.snapshotActiveTab();
@@ -299,6 +312,46 @@ async function initialize(): Promise<void> {
         const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
         if (fileInput) {
           fileInput.dataset.skipUnsavedGuard = 'true';
+          fileInput.click();
+        } else {
+          dispatcher.dispatch('file:open');
+        }
+      },
+      onStatusMessage: (message) => {
+        sbMessage().textContent = message;
+      },
+    });
+    presentationHost = mountPresentationHost({
+      getActiveSheetTable: () => {
+        if (!sheetHost) return null;
+        const wb = sheetHost.getWorkbook();
+        const s = wb.sheets[wb.activeSheetIndex] ?? wb.sheets[0];
+        if (!s) return null;
+        const headerRow: string[] = [];
+        for (let c = 0; c < 6; c += 1) {
+          const val = s.cells[`0:${c}`]?.value;
+          if (val !== undefined && val !== '') headerRow.push(String(val));
+          else if (c === 0) headerRow.push('항목');
+        }
+        const rows: string[][] = [];
+        for (let r = 1; r <= 6; r += 1) {
+          const line = headerRow.map((_h, c) => String(s.cells[`${r}:${c}`]?.value ?? ''));
+          if (line.some(Boolean)) rows.push(line);
+        }
+        return rows.length ? { headers: headerRow, rows } : null;
+      },
+      onInsertSlideIntoDocument: async (payload) => {
+        await insertSlideImageIntoDocument(payload);
+      },
+      onExitToDocuments: () => {
+        presentationHost?.hide();
+        syncAppSwitcherUi('document');
+      },
+      onOpenFilePicker: () => {
+        const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
+        if (fileInput) {
+          fileInput.dataset.skipUnsavedGuard = 'true';
+          fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv,.pptx,.ppt';
           fileInput.click();
         } else {
           dispatcher.dispatch('file:open');
@@ -703,7 +756,12 @@ function setupGlobalShortcuts(): void {
     }
 
     const target = e.target;
-    if (target instanceof HTMLElement && target.closest('#hop-table-sheet-pane')) {
+    if (
+      target instanceof HTMLElement &&
+      (target.closest('#hop-table-sheet-pane') ||
+        target.closest('#hop-slide-workspace') ||
+        target.closest('#hop-slide-presenter'))
+    ) {
       return;
     }
     const isEditorTextarea =
@@ -722,7 +780,11 @@ function setupGlobalShortcuts(): void {
 
     const commandId = matchGlobalShortcut(e, Boolean(inputHandler?.isActive()));
     if (!commandId) return;
-    if (document.getElementById('studio-root')?.dataset.appMode === 'spreadsheet' && commandId !== 'view:spreadsheet') {
+    const appMode = document.getElementById('studio-root')?.dataset.appMode;
+    if (appMode === 'spreadsheet' && commandId !== 'view:spreadsheet') {
+      return;
+    }
+    if (appMode === 'presentation' && commandId !== 'view:presentation') {
       return;
     }
     if (isEditorTextarea && !WORDCRAFT_EDITOR_TEXTAREA_SHORTCUTS.has(commandId)) return;
@@ -749,7 +811,12 @@ function setupFileInput(): void {
     delete input.dataset.skipUnsavedGuard;
     const file = input.files?.[0];
     if (!file) return;
-    if (!isSupportedDocumentPath(file.name) && !isMarkdownOrTextFileName(file.name) && !isSpreadsheetFileName(file.name)) {
+    if (
+      !isSupportedDocumentPath(file.name) &&
+      !isMarkdownOrTextFileName(file.name) &&
+      !isSpreadsheetFileName(file.name) &&
+      !isPresentationFileName(file.name)
+    ) {
       alert(t('hop.status.onlyHwpSupported'));
       fileInput.value = '';
       return;
@@ -778,7 +845,12 @@ function setupFileInput(): void {
     if (isTauriRuntime()) return;
     const file = e.dataTransfer?.files[0];
     if (!file) return;
-    if (!isSupportedDocumentPath(file.name) && !isMarkdownOrTextFileName(file.name) && !isSpreadsheetFileName(file.name)) {
+    if (
+      !isSupportedDocumentPath(file.name) &&
+      !isMarkdownOrTextFileName(file.name) &&
+      !isSpreadsheetFileName(file.name) &&
+      !isPresentationFileName(file.name)
+    ) {
       alert(t('hop.status.onlyHwpSupported'));
       return;
     }
@@ -1051,6 +1123,12 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
       syncAppSwitcherUi('spreadsheet');
       return;
     }
+    if (isPresentationFileName(file.name)) {
+      const data = new Uint8Array(await file.arrayBuffer());
+      await presentationHost?.openFileBytes(data, file.name);
+      syncAppSwitcherUi('presentation');
+      return;
+    }
     if (!await canReplaceCurrentDocument(options.skipUnsavedGuard)) return;
 
     tabManager?.snapshotActiveTab();
@@ -1211,7 +1289,13 @@ eventBus.on('equation-edit-request', () => {
   dispatcher.dispatch('insert:equation-edit');
 });
 
-function syncAppSwitcherUi(mode: 'document' | 'spreadsheet'): void {
+function syncAppSwitcherUi(mode: 'document' | 'spreadsheet' | 'presentation'): void {
+  if (mode === 'spreadsheet') presentationHost?.hide();
+  else if (mode === 'presentation') sheetHost?.hide();
+  else {
+    sheetHost?.hide();
+    presentationHost?.hide();
+  }
   const studioRoot = document.getElementById('studio-root');
   if (studioRoot) {
     studioRoot.dataset.appMode = mode;
@@ -1232,12 +1316,110 @@ function setupAppSwitcher(): void {
     if (target === 'spreadsheet') {
       sheetHost?.show();
       syncAppSwitcherUi('spreadsheet');
+    } else if (target === 'presentation') {
+      presentationHost?.show();
+      syncAppSwitcherUi('presentation');
     } else if (target === 'document') {
-      sheetHost?.hide();
       syncAppSwitcherUi('document');
     }
   });
-  syncAppSwitcherUi(sheetHost?.isVisible() ? 'spreadsheet' : 'document');
+  const activeMode = sheetHost?.isVisible()
+    ? 'spreadsheet'
+    : presentationHost?.isVisible()
+      ? 'presentation'
+      : 'document';
+  syncAppSwitcherUi(activeMode);
+}
+
+async function insertSlideImageIntoDocument(payload: {
+  title: string;
+  dataUrl: string;
+  bytes: Uint8Array;
+  widthPt: number;
+  heightPt: number;
+}): Promise<void> {
+  if (documentReplacementPending) return;
+  documentReplacementPending = true;
+  const msg = sbMessage();
+  try {
+    const wHu = 42000;
+    const hHu = Math.max(10000, Math.round((wHu * payload.heightPt) / Math.max(1, payload.widthPt)));
+    const natW = Math.max(100, Math.round(payload.widthPt * 2));
+    const natH = Math.max(100, Math.round(payload.heightPt * 2));
+
+    if (wasm.pageCount > 0) {
+      presentationHost?.hide();
+      syncAppSwitcherUi('document');
+      const doc = (wasm as unknown as {
+        borrowDocumentHandle?: () => {
+          getParagraphCount?: (sec: number) => number;
+          getParagraphLength?: (sec: number, para: number) => number;
+          insertPicture?: (...args: unknown[]) => string;
+        };
+      }).borrowDocumentHandle?.();
+      const pos = inputHandler?.getPosition?.();
+      const sec = 0;
+      const para = Math.min(
+        Math.max(0, pos?.paragraphIndex ?? 0),
+        Math.max(0, (doc?.getParagraphCount?.(sec) ?? 1) - 1),
+      );
+      const charOffset = doc?.getParagraphLength?.(sec, para) ?? 0;
+      doc?.insertPicture?.(sec, para, charOffset, '[]', payload.bytes, wHu, hHu, natW, natH, 'png', payload.title);
+      (wasm as DirtyAwareBridge).markDocumentDirty?.();
+      documentState.markDirty('slide-image');
+      eventBus.emit('document-changed');
+      eventBus.emit('command-state-changed');
+      await canvasView?.loadDocument();
+      inputHandler?.activateWithCaretPosition();
+      showToast({ message: t('hop.slides.insertedToDoc') });
+      return;
+    }
+
+    tabManager?.snapshotActiveTab();
+    msg.textContent = t('hop.status.creatingDocument');
+    const desktopPayload = await createDesktopDocxDocument(wasm);
+    if (isTauriRuntime() && !desktopPayload) return;
+    if (!desktopPayload && !await canReplaceCurrentDocument()) return;
+
+    const cleanStem = (payload.title || 'slide').replace(/[\\/:*?"<>|]+/g, '_');
+    const fileName = cleanStem.toLowerCase().endsWith('.docx') ? cleanStem : `${cleanStem}.docx`;
+    const docModel: DocxDocument = {
+      pageSetup: { ...DEFAULT_DOCX_PAGE_SETUP },
+      blocks: [
+        {
+          kind: 'paragraph',
+          style: { alignment: 'left', lineSpacingPercent: 120, spacingAfterHu: 300 },
+          runs: [{ text: payload.title, style: { fontFamily: '맑은 고딕', fontSizeHu: 1300, bold: true } }],
+        },
+        {
+          kind: 'paragraph',
+          style: { alignment: 'center', lineSpacingPercent: 115 },
+          runs: [{
+            text: '',
+            style: {},
+            image: { bytes: payload.bytes, ext: 'png', widthHu: wHu, heightHu: hHu, natWidthPx: natW, natHeightPx: natH, alt: payload.title },
+          }],
+        },
+      ],
+    };
+    const docInfo = hydrateDocxDocumentIntoWasm(
+      wasm as unknown as Parameters<typeof hydrateDocxDocumentIntoWasm>[0],
+      docModel,
+      fileName,
+    );
+    await initializeDocument(
+      docInfo,
+      t('ui.sbMessage.filePages', { p1: fileName, p2: docInfo.pageCount }),
+      undefined,
+      'docx',
+    );
+    showToast({ message: t('hop.slides.insertedToDoc') });
+  } catch (error) {
+    msg.textContent = t('hop.status.createDocumentFailed', { error: String(error) });
+    console.error('[main] 슬라이드 문서 삽입 실패:', error);
+  } finally {
+    documentReplacementPending = false;
+  }
 }
 
 async function insertTableSnapshotIntoActiveDocument(snapshot: SheetTableSnapshot): Promise<void> {
@@ -1369,6 +1551,31 @@ window.addEventListener('hop-open-spreadsheet-bytes', (event) => {
   if (!detail?.bytes || !detail.fileName || !sheetHost) return;
   void sheetHost.openFileBytes(detail.bytes, detail.fileName).then(() => {
     syncAppSwitcherUi('spreadsheet');
+  });
+});
+
+eventBus.on(OPEN_PRESENTATION_EVENT, (payload) => {
+  if (!presentationHost) return;
+  const detail = payload as { mode?: 'toggle' | 'blank' } | undefined;
+  if (detail?.mode === 'blank') {
+    presentationHost.openBlank();
+    syncAppSwitcherUi('presentation');
+    return;
+  }
+  if (presentationHost.isVisible()) {
+    presentationHost.hide();
+    syncAppSwitcherUi('document');
+  } else {
+    presentationHost.show();
+    syncAppSwitcherUi('presentation');
+  }
+});
+
+window.addEventListener('hop-open-presentation-bytes', (event) => {
+  const detail = (event as CustomEvent<{ bytes?: Uint8Array; fileName?: string }>).detail;
+  if (!detail?.bytes || !detail.fileName || !presentationHost) return;
+  void presentationHost.openFileBytes(detail.bytes, detail.fileName).then(() => {
+    syncAppSwitcherUi('presentation');
   });
 });
 

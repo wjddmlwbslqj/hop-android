@@ -1007,7 +1007,9 @@ export function mountSheetHost(options: SheetHostOptions): SheetHostController {
   const hide = () => {
     visible = false;
     root.hidden = true;
-    if (studioRoot) studioRoot.dataset.appMode = 'document';
+    if (studioRoot && studioRoot.dataset.appMode === 'spreadsheet') {
+      studioRoot.dataset.appMode = 'document';
+    }
   };
 
   return {

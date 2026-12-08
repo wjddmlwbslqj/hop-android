@@ -13,6 +13,10 @@ const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const XLSX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const PPTX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const PPT_MIME_TYPE =
+  'application/vnd.ms-powerpoint';
 
 const HWP_MIME_TYPES = [
   'application/x-hwp',
@@ -21,6 +25,8 @@ const HWP_MIME_TYPES = [
   'application/vnd.hancom.hwpx',
   DOCX_MIME_TYPE,
   XLSX_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  PPT_MIME_TYPE,
   'text/csv',
   'text/tab-separated-values',
   'application/octet-stream',
@@ -61,6 +67,18 @@ const SPREADSHEET_VIEW_INTENT_FILTER = [
   '            </intent-filter>',
 ].join('\n');
 
+const PRESENTATION_VIEW_INTENT_FILTER = [
+  '            <intent-filter>',
+  '                <action android:name="android.intent.action.VIEW" />',
+  '                <category android:name="android.intent.category.DEFAULT" />',
+  '                <category android:name="android.intent.category.BROWSABLE" />',
+  '                <data android:scheme="content" />',
+  '                <data android:scheme="file" />',
+  `                <data android:mimeType="${PPTX_MIME_TYPE}" />`,
+  `                <data android:mimeType="${PPT_MIME_TYPE}" />`,
+  '            </intent-filter>',
+].join('\n');
+
 const SEND_INTENT_FILTER = [
   '            <intent-filter>',
   '                <action android:name="android.intent.action.SEND" />',
@@ -85,6 +103,9 @@ function patchAndroidManifest(manifestPath) {
     }
     if (!xml.includes(XLSX_MIME_TYPE)) {
       additions.push(SPREADSHEET_VIEW_INTENT_FILTER);
+    }
+    if (!xml.includes(PPTX_MIME_TYPE)) {
+      additions.push(PRESENTATION_VIEW_INTENT_FILTER);
     }
   }
   if (!xml.includes('android.intent.action.SEND')) {
@@ -383,6 +404,11 @@ class MainActivity : TauriActivity() {
     val ext = when {
       cleanName.endsWith(".docx") -> "docx"
       cleanName.endsWith(".hwpx") -> "hwpx"
+      cleanName.endsWith(".pptx") -> "pptx"
+      cleanName.endsWith(".ppt") -> "ppt"
+      cleanName.endsWith(".xlsx") -> "xlsx"
+      cleanName.endsWith(".csv") -> "csv"
+      cleanName.endsWith(".tsv") -> "tsv"
       else -> "hwp"
     }
     return File(recentCacheDir(), "\${hex}.\${ext}")
@@ -806,7 +832,8 @@ function patchMainActivity(javaRoot) {
     existing.includes('writeClipboard') &&
     existing.includes('showTextActions') &&
     existing.includes('speakText') &&
-    existing.includes('endsWith(".docx")')
+    existing.includes('endsWith(".docx")') &&
+    existing.includes('endsWith(".pptx")')
   ) {
     return false;
   }
