@@ -269,7 +269,7 @@ export function renderChartsLayer(
   layer.replaceChildren();
   for (const spec of sheet.charts) {
     const card = document.createElement('div');
-    card.className = 'hop-gc-chart';
+    card.className = 'hop-sh-chart';
     card.dataset.chartId = spec.id;
     card.style.left = `${spec.x}px`;
     card.style.top = `${spec.y}px`;
@@ -277,14 +277,14 @@ export function renderChartsLayer(
     card.style.height = `${spec.height}px`;
 
     const head = document.createElement('div');
-    head.className = 'hop-gc-chart-head';
+    head.className = 'hop-sh-chart-head';
     const titleSpan = document.createElement('span');
-    titleSpan.className = 'hop-gc-chart-title';
+    titleSpan.className = 'hop-sh-chart-title';
     titleSpan.textContent = spec.title || spec.dataRange;
 
     const typeBtn = document.createElement('button');
     typeBtn.type = 'button';
-    typeBtn.className = 'hop-gc-chart-btn';
+    typeBtn.className = 'hop-sh-chart-btn';
     typeBtn.textContent = spec.type;
     typeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -294,7 +294,7 @@ export function renderChartsLayer(
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
-    delBtn.className = 'hop-gc-chart-btn';
+    delBtn.className = 'hop-sh-chart-btn';
     delBtn.textContent = '×';
     delBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -326,12 +326,12 @@ export function renderChartsLayer(
     });
 
     const body = document.createElement('div');
-    body.className = 'hop-gc-chart-body';
+    body.className = 'hop-sh-chart-body';
     const data = extractChartData(sheet, spec.dataRange);
     body.appendChild(renderChartSvg(spec, data, Math.max(180, spec.width - 12), Math.max(110, spec.height - 34)));
 
     const resize = document.createElement('div');
-    resize.className = 'hop-gc-chart-resize';
+    resize.className = 'hop-sh-chart-resize';
     resize.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();

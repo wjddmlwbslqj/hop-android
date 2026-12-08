@@ -35,26 +35,28 @@ import {
 import { exportSheetToDelimited, parseDelimitedToWorkbook } from '../io/csv-codec';
 import { readXlsxBytes } from '../io/xlsx-read';
 import { writeXlsxBytes } from '../io/xlsx-write';
-import { renderCardsView } from './gridcraft-cards';
-import { GridcraftGrid } from './gridcraft-grid';
-import { createGridcraftKeypad, type KeypadController } from './gridcraft-keypad';
-import { createGridcraftRibbon, type GridcraftRibbonController } from './gridcraft-ribbon';
+import { buildSheetRangeSnapshot, type SheetTableSnapshot } from '../table-insert';
+import { renderCardsView } from './sheet-cards';
+import { SheetGrid } from './sheet-grid';
+import { createSheetKeypad, type KeypadController } from './sheet-keypad';
+import { createSheetRibbon, type SheetRibbonController } from './sheet-ribbon';
 
-export interface TableTransferPayload {
+export interface SheetTableTransferPayload {
   title: string;
   headers: string[];
   rows: string[][];
+  snapshot: SheetTableSnapshot;
 }
 
-export interface GridcraftHostOptions {
+export interface SheetHostOptions {
   studioRoot?: HTMLElement | null;
-  onInsertTableIntoDocument: (payload: TableTransferPayload) => Promise<void> | void;
+  onInsertTableIntoDocument: (payload: SheetTableTransferPayload) => Promise<void> | void;
   onExitToDocuments: () => void;
   onOpenFilePicker: () => void;
   onStatusMessage?: (message: string) => void;
 }
 
-export interface GridcraftHostController {
+export interface SheetHostController {
   element: HTMLElement;
   isVisible(): boolean;
   show(): void;
@@ -79,7 +81,7 @@ function downloadBlob(bytes: Uint8Array, fileName: string, mime: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHostController {
+export function mountSheetHost(options: SheetHostOptions): SheetHostController {
   const studioRoot = options.studioRoot ?? document.getElementById('studio-root');
   const lang = (): 'ko' | 'en' => (getLocale() === 'en' ? 'en' : 'ko');
 
@@ -97,10 +99,10 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
   let findQuery = '';
 
   const root = document.createElement('section');
-  root.id = 'hop-gridcraft-workspace';
-  root.className = 'hop-gc-workspace';
+  root.id = 'hop-sheet-workspace';
+  root.className = 'hop-sh-workspace';
   root.hidden = true;
-  root.setAttribute('aria-label', 'GridCraft');
+  root.setAttribute('aria-label', t('hop.sheet.title'));
 
   const sheet = (): Worksheet => workbook.sheets[workbook.activeSheetIndex] ?? workbook.sheets[0];
   const currentRange = (): RangeCoord => normalizeRange(active, anchor);
@@ -293,14 +295,16 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
       }
       rows.push(line);
     }
+    const snapshot = buildSheetRangeSnapshot(workbook, workbook.activeSheetIndex, rng);
     void options.onInsertTableIntoDocument({
       title: s.name,
       headers,
       rows,
+      snapshot,
     });
   };
 
-  const ribbon: GridcraftRibbonController = createGridcraftRibbon({
+  const ribbon: SheetRibbonController = createSheetRibbon({
     onUndo: () => {
       const prev = history.undo(workbook);
       if (prev) {
@@ -320,7 +324,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
         c ? formatCellValue(c.value, c.style?.numFmt).text : '',
       );
       void navigator.clipboard?.writeText?.(tsv).catch(() => undefined);
-      showToast({ message: t('hop.gridcraft.copied') });
+      showToast({ message: t('hop.sheet.copied') });
     },
     onCut: () => {
       const rng = currentRange();
@@ -420,7 +424,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
     },
     onEditNote: () => {
       const existing = getCell(sheet(), active.row, active.col)?.note ?? '';
-      const next = window.prompt(t('hop.gridcraft.notePrompt'), existing);
+      const next = window.prompt(t('hop.sheet.notePrompt'), existing);
       if (next === null) return;
       commitHistory();
       const k = cellKey(active.row, active.col);
@@ -519,16 +523,15 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
     onExitToDocs: options.onExitToDocuments,
   });
 
-  // Formula bar
   const formulaBar = document.createElement('div');
-  formulaBar.className = 'hop-gc-formula-bar';
+  formulaBar.className = 'hop-sh-formula-bar';
 
   const nameBox = document.createElement('input');
-  nameBox.id = 'hop-gc-name-box';
+  nameBox.id = 'hop-sh-name-box';
   nameBox.type = 'text';
-  nameBox.className = 'hop-gc-name-box';
+  nameBox.className = 'hop-sh-name-box';
   nameBox.value = 'A1';
-  nameBox.setAttribute('aria-label', t('hop.gridcraft.nameBox'));
+  nameBox.setAttribute('aria-label', t('hop.sheet.nameBox'));
   nameBox.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -542,9 +545,9 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
 
   const fxBtn = document.createElement('button');
   fxBtn.type = 'button';
-  fxBtn.className = 'hop-gc-fx-btn';
+  fxBtn.className = 'hop-sh-fx-btn';
   fxBtn.textContent = 'fx';
-  fxBtn.title = t('hop.gridcraft.tabFormulas');
+  fxBtn.title = t('hop.sheet.tabFormulas');
   fxBtn.addEventListener('click', () => {
     editing = true;
     if (!editText.startsWith('=')) editText = `=${editText}`;
@@ -554,25 +557,25 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
   });
 
   const refChips = document.createElement('div');
-  refChips.className = 'hop-gc-ref-chips';
+  refChips.className = 'hop-sh-ref-chips';
 
   const formulaInput = document.createElement('input');
-  formulaInput.id = 'hop-gc-formula-input';
+  formulaInput.id = 'hop-sh-formula-input';
   formulaInput.type = 'text';
-  formulaInput.className = 'hop-gc-formula-input';
-  formulaInput.placeholder = t('hop.gridcraft.formulaPlaceholder');
+  formulaInput.className = 'hop-sh-formula-input';
+  formulaInput.placeholder = t('hop.sheet.formulaPlaceholder');
 
   const fnAc = document.createElement('div');
-  fnAc.id = 'hop-gc-fn-ac';
-  fnAc.className = 'hop-gc-fn-ac';
+  fnAc.id = 'hop-sh-fn-ac';
+  fnAc.className = 'hop-sh-fn-ac';
   fnAc.hidden = true;
 
   const keypadBtn = document.createElement('button');
-  keypadBtn.id = 'hop-gc-keypad-toggle';
+  keypadBtn.id = 'hop-sh-keypad-toggle';
   keypadBtn.type = 'button';
-  keypadBtn.className = 'hop-gc-fx-btn';
+  keypadBtn.className = 'hop-sh-fx-btn';
   keypadBtn.textContent = '🔢';
-  keypadBtn.title = t('hop.gridcraft.keypad');
+  keypadBtn.title = t('hop.sheet.keypad');
 
   const renderFnAutocomplete = (val: string) => {
     const match = /([A-Za-z]+)$/.exec(val.startsWith('=') ? val.slice(1) : '');
@@ -590,7 +593,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
     for (const fn of hits) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'hop-gc-fn-item';
+      btn.className = 'hop-sh-fn-item';
       const sig = document.createElement('strong');
       sig.textContent = fn.signature;
       const desc = document.createElement('span');
@@ -638,21 +641,20 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
 
   formulaBar.append(nameBox, fxBtn, refChips, formulaInput, keypadBtn, fnAc);
 
-  // Find bar
   const findBar = document.createElement('div');
-  findBar.className = 'hop-gc-find-bar';
+  findBar.className = 'hop-sh-find-bar';
   findBar.hidden = true;
   const findInput = document.createElement('input');
   findInput.type = 'text';
-  findInput.className = 'hop-gc-find-input';
+  findInput.className = 'hop-sh-find-input';
   findInput.placeholder = t('command.edit.find.label');
   const findNextBtn = document.createElement('button');
   findNextBtn.type = 'button';
-  findNextBtn.className = 'hop-gc-pill';
-  findNextBtn.textContent = t('hop.gridcraft.findNext');
+  findNextBtn.className = 'hop-sh-pill';
+  findNextBtn.textContent = t('hop.sheet.findNext');
   const findCloseBtn = document.createElement('button');
   findCloseBtn.type = 'button';
-  findCloseBtn.className = 'hop-gc-pill';
+  findCloseBtn.className = 'hop-sh-pill';
   findCloseBtn.textContent = '×';
   findCloseBtn.addEventListener('click', () => { findBar.hidden = true; });
   const runFind = () => {
@@ -676,7 +678,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
       anchor = { ...hit.pos };
       triggerSync(true);
     } else {
-      showToast({ message: t('hop.gridcraft.notFound') });
+      showToast({ message: t('hop.sheet.notFound') });
     }
   };
   findNextBtn.addEventListener('click', runFind);
@@ -686,11 +688,11 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
   });
   findBar.append(findInput, findNextBtn, findCloseBtn);
 
-  // Body stage (Grid + Cards View)
   const stage = document.createElement('div');
-  stage.className = 'hop-gc-stage';
+  stage.className = 'hop-sh-stage';
 
-  const grid = new GridcraftGrid({
+  const grid = new SheetGrid({
+    idPrefix: 'hop-sh',
     getSheet: sheet,
     getSheetName: () => sheet().name,
     getShowFormulas: () => showFormulas,
@@ -825,57 +827,60 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
   });
 
   const cardsWrap = document.createElement('div');
-  cardsWrap.id = 'hop-gc-cards';
-  cardsWrap.className = 'hop-gc-cards';
+  cardsWrap.id = 'hop-sh-cards';
+  cardsWrap.className = 'hop-sh-cards';
   cardsWrap.hidden = true;
 
   stage.append(grid.scrollEl, cardsWrap);
 
-  const keypad: KeypadController = createGridcraftKeypad((action) => {
-    if (action.type === 'keyboard') {
-      keypad.toggle(false);
-      grid.focusEditor();
-      return;
-    }
-    if (action.type === 'sum') {
-      handleAutoSum();
-      return;
-    }
-    if (action.type === 'enter') {
-      commitActiveEdit(1, 0);
-      return;
-    }
-    if (action.type === 'tab') {
-      commitActiveEdit(0, 1);
-      return;
-    }
-    if (!editing) {
-      editing = true;
-      editText = getCell(sheet(), active.row, active.col)?.raw ?? '';
-    }
-    if (action.type === 'backspace') {
-      editText = editText.slice(0, -1);
-    } else if (action.type === 'text') {
-      editText += action.value;
-    }
-    triggerSync(false);
-  });
+  const keypad: KeypadController = createSheetKeypad(
+    (action) => {
+      if (action.type === 'keyboard') {
+        keypad.toggle(false);
+        grid.focusEditor();
+        return;
+      }
+      if (action.type === 'sum') {
+        handleAutoSum();
+        return;
+      }
+      if (action.type === 'enter') {
+        commitActiveEdit(1, 0);
+        return;
+      }
+      if (action.type === 'tab') {
+        commitActiveEdit(0, 1);
+        return;
+      }
+      if (!editing) {
+        editing = true;
+        editText = getCell(sheet(), active.row, active.col)?.raw ?? '';
+      }
+      if (action.type === 'backspace') {
+        editText = editText.slice(0, -1);
+      } else if (action.type === 'text') {
+        editText += action.value;
+      }
+      formulaInput.value = editText;
+      triggerSync(false);
+    },
+    { id: 'hop-sh-keypad' },
+  );
 
   keypadBtn.addEventListener('click', () => {
     const shown = keypad.toggle();
     keypadBtn.classList.toggle('is-active', shown);
   });
 
-  // Sheet Tabs bar
   const sheetBar = document.createElement('div');
-  sheetBar.className = 'hop-gc-sheet-bar';
+  sheetBar.className = 'hop-sh-sheet-bar';
   const sheetTabsRow = document.createElement('div');
-  sheetTabsRow.className = 'hop-gc-sheet-tabs';
+  sheetTabsRow.className = 'hop-sh-sheet-tabs';
   const addSheetBtn = document.createElement('button');
   addSheetBtn.type = 'button';
-  addSheetBtn.className = 'hop-gc-sheet-add';
+  addSheetBtn.className = 'hop-sh-sheet-add';
   addSheetBtn.textContent = '+';
-  addSheetBtn.title = t('hop.gridcraft.addSheet');
+  addSheetBtn.title = t('hop.sheet.addSheet');
   addSheetBtn.addEventListener('click', () => {
     commitHistory();
     addSheet(workbook);
@@ -885,20 +890,19 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
   });
   sheetBar.append(sheetTabsRow, addSheetBtn);
 
-  // Status bar
   const statusBar = document.createElement('div');
-  statusBar.className = 'hop-gc-status';
+  statusBar.className = 'hop-sh-status';
   const stateSpan = document.createElement('span');
-  stateSpan.className = 'hop-gc-status-state';
+  stateSpan.className = 'hop-sh-status-state';
   const aggSpan = document.createElement('span');
-  aggSpan.id = 'hop-gc-status-agg';
-  aggSpan.className = 'hop-gc-status-agg';
+  aggSpan.id = 'hop-sh-status-agg';
+  aggSpan.className = 'hop-sh-status-agg';
   const zoomWrap = document.createElement('div');
-  zoomWrap.className = 'hop-gc-status-right';
+  zoomWrap.className = 'hop-sh-status-right';
   const cardsQuickBtn = document.createElement('button');
   cardsQuickBtn.type = 'button';
-  cardsQuickBtn.className = 'hop-gc-status-btn';
-  cardsQuickBtn.textContent = `🪪 ${t('hop.gridcraft.cardsView')}`;
+  cardsQuickBtn.className = 'hop-sh-status-btn';
+  cardsQuickBtn.textContent = `🪪 ${t('hop.sheet.cardsView')}`;
   cardsQuickBtn.addEventListener('click', () => {
     cardsOpen = !cardsOpen;
     openCardRow = null;
@@ -927,7 +931,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
     if (!text.startsWith('=')) return;
     for (const span of extractFormulaRefs(text).slice(0, 5)) {
       const chip = document.createElement('span');
-      chip.className = 'hop-gc-ref-chip';
+      chip.className = 'hop-sh-ref-chip';
       chip.style.borderColor = span.color;
       chip.style.color = span.color;
       chip.textContent = span.sheet ? `${span.sheet}!${span.range}` : span.range;
@@ -951,7 +955,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
     workbook.sheets.forEach((s, idx) => {
       const tab = document.createElement('button');
       tab.type = 'button';
-      tab.className = `hop-gc-sheet-tab${idx === workbook.activeSheetIndex ? ' is-active' : ''}`;
+      tab.className = `hop-sh-sheet-tab${idx === workbook.activeSheetIndex ? ' is-active' : ''}`;
       tab.dataset.sheetIndex = String(idx);
       tab.textContent = s.name;
       tab.addEventListener('click', () => {
@@ -962,7 +966,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
         triggerSync(true);
       });
       tab.addEventListener('dblclick', () => {
-        const renamed = window.prompt(t('hop.gridcraft.renameSheet'), s.name);
+        const renamed = window.prompt(t('hop.sheet.renameSheet'), s.name);
         if (renamed && renamed.trim()) {
           commitHistory();
           s.name = renamed.trim().slice(0, 31);
@@ -974,12 +978,12 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
   };
 
   const syncStatusBar = () => {
-    stateSpan.textContent = editing ? t('hop.gridcraft.editing') : `${workbook.title} · ${sheet().name}`;
+    stateSpan.textContent = editing ? t('hop.sheet.editing') : `${workbook.title} · ${sheet().name}`;
     const stats = summarizeSelection(sheet(), currentRange());
     if (stats.numCount > 0) {
-      aggSpan.textContent = `${t('hop.gridcraft.sum')}: ${stats.sum.toLocaleString()} · ${t('hop.gridcraft.avg')}: ${Number(stats.avg.toFixed(2)).toLocaleString()} · ${t('hop.gridcraft.count')}: ${stats.count}`;
+      aggSpan.textContent = `${t('hop.sheet.sum')}: ${stats.sum.toLocaleString()} · ${t('hop.sheet.avg')}: ${Number(stats.avg.toFixed(2)).toLocaleString()} · ${t('hop.sheet.count')}: ${stats.count}`;
     } else if (stats.count > 0) {
-      aggSpan.textContent = `${t('hop.gridcraft.count')}: ${stats.count}`;
+      aggSpan.textContent = `${t('hop.sheet.count')}: ${stats.count}`;
     } else {
       aggSpan.textContent = '';
     }
@@ -991,7 +995,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
   const show = () => {
     visible = true;
     root.hidden = false;
-    if (studioRoot) studioRoot.dataset.appMode = 'gridcraft';
+    if (studioRoot) studioRoot.dataset.appMode = 'spreadsheet';
     if (detectDesktopPlatform() === 'android' || (typeof window !== 'undefined' && window.innerWidth <= 820)) {
       keypad.toggle(true);
       keypadBtn.classList.add('is-active');
@@ -1040,7 +1044,7 @@ export function mountGridcraftHost(options: GridcraftHostOptions): GridcraftHost
       anchor = { row: 0, col: 0 };
       editing = false;
       show();
-      options.onStatusMessage?.(t('hop.gridcraft.openedFile', { name: fileName }));
+      options.onStatusMessage?.(t('hop.sheet.openedFile', { name: fileName }));
     },
     getWorkbook: () => workbook,
     exportXlsxBytes: () => writeXlsxBytes(workbook),

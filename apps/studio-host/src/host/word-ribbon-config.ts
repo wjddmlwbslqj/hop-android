@@ -151,5 +151,5 @@ export const WORD_VIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'file:export-pdf', labelKey: 'hop.menu.exportPdf', iconText: 'PDF' },
   { cmd: 'file:export-images', labelKey: 'hop.menu.exportImages', iconText: 'PNG' },
   { cmd: 'file:print', labelKey: 'command.file.print.label', iconText: '⎙' },
-  { cmd: 'view:gridcraft', labelKey: 'hop.appSwitcher.gridcraft', iconText: '📊' },
+  { cmd: 'view:spreadsheet', labelKey: 'hop.appSwitcher.sheet', iconText: '📊' },
 ];

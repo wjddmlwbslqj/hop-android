@@ -50,7 +50,10 @@ const TOTAL_ROW: CellStyle = {
 export function createSampleWorkbook(id: SampleWorkbookId, lang: 'ko' | 'en' = 'ko'): Workbook {
   const isEn = lang === 'en';
   if (id === 'blank') {
-    const wb = createWorkbook('GridCraft.xlsx', [createEmptySheet(isEn ? 'Sheet1' : '시트1', 'sheet-1')]);
+    const wb = createWorkbook(
+      isEn ? 'Workbook.xlsx' : '통합 문서.xlsx',
+      [createEmptySheet(isEn ? 'Sheet1' : '시트1', 'sheet-1')],
+    );
     recalculateWorkbook(wb);
     return wb;
   }

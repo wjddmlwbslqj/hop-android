@@ -19,7 +19,7 @@ import {
   type DocxWasmTarget,
 } from './docx';
 import { loadDocumentForOpen } from './document-open';
-import { isSpreadsheetFileName, isXlsxZipBytes } from '../gridcraft/io/spreadsheet-files';
+import { isSpreadsheetFileName, isXlsxZipBytes } from '../spreadsheet/io/spreadsheet-files';
 import { detectDesktopPlatform } from './platform';
 import { beginLoadingOverlay, yieldToNextPaint } from '../ui/loading-overlay';
 import { t } from '../hop-i18n';

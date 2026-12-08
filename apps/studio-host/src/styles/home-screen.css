@@ -386,20 +386,20 @@
   margin-bottom: 2px;
 }
 
-.home-gridcraft-section {
+.home-sheet-section {
   width: min(760px, 100%);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.home-gridcraft-grid {
+.home-sheet-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
-.home-gridcraft-card {
+.home-sheet-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -413,7 +413,7 @@
   transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
 }
 
-.home-gridcraft-card:hover {
+.home-sheet-card:hover {
   transform: translateY(-1px);
   border-color: var(--color-accent-primary);
   background: var(--color-accent-bg-light);
@@ -423,7 +423,7 @@
   .home-template-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .home-gridcraft-grid {
+  .home-sheet-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

@@ -60,21 +60,24 @@ export interface KeypadController {
   destroy(): void;
 }
 
-export function createGridcraftKeypad(onAction: (action: KeypadAction) => void): KeypadController {
+export function createSheetKeypad(
+  onAction: (action: KeypadAction) => void,
+  options?: { id?: string },
+): KeypadController {
   const root = document.createElement('div');
-  root.id = 'hop-gc-keypad';
-  root.className = 'hop-gc-keypad';
+  root.id = options?.id ?? 'hop-sh-keypad';
+  root.className = 'hop-sh-keypad';
   root.setAttribute('role', 'group');
-  root.setAttribute('aria-label', t('hop.gridcraft.keypad'));
+  root.setAttribute('aria-label', t('hop.sheet.keypad'));
   root.hidden = true;
 
   for (const row of KEY_ROWS) {
     const rowEl = document.createElement('div');
-    rowEl.className = 'hop-gc-kp-row';
+    rowEl.className = 'hop-sh-kp-row';
     for (const key of row) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `hop-gc-kp-key${key.kind ? ` is-${key.kind}` : ''}`;
+      btn.className = `hop-sh-kp-key${key.kind ? ` is-${key.kind}` : ''}`;
       if (key.span) btn.style.flexGrow = String(key.span);
       btn.textContent = key.label;
       btn.addEventListener('pointerdown', (e) => {

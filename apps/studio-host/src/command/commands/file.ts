@@ -8,7 +8,7 @@ import { detectDesktopPlatform } from '@/core/platform';
 import { openPrintDialog } from '@/ui/print-dialog';
 import { openRecentDocumentsDialog } from '@/ui/recent-documents-dialog';
 import { openOrShareFileOnAndroid } from '../../core/android-bridge';
-import { newSpreadsheetCommand } from '../../gridcraft/gridcraft-commands';
+import { newSpreadsheetCommand } from '../../spreadsheet/spreadsheet-commands';
 import { exportImagesCommand } from '../../host/deckcraft/export-images';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
 import { t } from '../../hop-i18n';

@@ -6,7 +6,7 @@ import { isSpreadsheetFileName, isXlsxZipBytes } from './spreadsheet-files';
 import { readXlsxBytes } from './xlsx-read';
 import { writeXlsxBytes } from './xlsx-write';
 
-describe('GridCraft XLSX & CSV codecs', () => {
+describe('HOP spreadsheet XLSX & CSV codecs', () => {
   it('round-trips a multi-sheet formatted workbook with formulas, merges, and freeze panes through XLSX', async () => {
     const wb = createSampleWorkbook('sales', 'ko');
     const xlsxBytes = await writeXlsxBytes(wb);

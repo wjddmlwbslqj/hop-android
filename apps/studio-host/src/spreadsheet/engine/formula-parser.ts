@@ -20,7 +20,7 @@ export interface FormulaRefSpan {
   color: string;
 }
 
-/** 6 high-contrast reference highlight colors inspired by GridCraft Android FormulaRefs.kt. */
+/** 6 high-contrast reference highlight colors for formula dependency ranges. */
 export const FORMULA_REF_PALETTE = [
   '#2563EB',
   '#DC2626',

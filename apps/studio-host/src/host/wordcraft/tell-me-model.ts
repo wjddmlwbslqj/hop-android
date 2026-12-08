@@ -22,7 +22,7 @@ export const TELL_ME_SUGGESTED_IDS: readonly string[] = [
   'view:slide-sorter',
   'view:selection-pane',
   'design:themes',
-  'view:gridcraft',
+  'view:spreadsheet',
   'file:export-markdown',
   'edit:find-replace',
 ];
@@ -48,7 +48,7 @@ const TELL_ME_SYNONYMS: Record<string, string> = {
   'format:align-center': 'align center 가운데 정렬 중앙',
   'format:align-right': 'align right 오른쪽 정렬',
   'format:align-justify': 'justify 양쪽 정렬',
-  'table:create': 'table grid rows columns 표 만들기 삽입',
+  'table:create': 'table grid rows columns sheet side 표 만들기 삽입 사이드 시트',
   'insert:image': 'image photo picture 그림 사진 이미지',
   'insert:shape': 'shape rectangle circle 도형 그리기',
   'insert:textbox': 'text box 글상자 텍스트 상자',
@@ -64,7 +64,7 @@ const TELL_ME_SYNONYMS: Record<string, string> = {
   'page:footer-create': 'footer 꼬리말 푸터',
   'file:new-doc': 'new hwp document 새 한글 문서',
   'file:new-docx': 'new docx word document 새 워드 문서',
-  'file:new-spreadsheet': 'new spreadsheet xlsx gridcraft excel 새 스프레드시트 엑셀 표 계산',
+  'file:new-spreadsheet': 'new spreadsheet xlsx excel sheet 새 스프레드시트 엑셀 시트 표 계산',
   'file:save': 'save 저장',
   'file:save-as': 'save as 다른 이름으로 저장',
   'file:save-as-docx': 'convert export docx 워드 저장 변환',
@@ -83,7 +83,7 @@ const TELL_ME_SYNONYMS: Record<string, string> = {
   'view:selection-pane': 'selection pane objects layers arrange align 선택 창 개체 목록 레이어 정렬 맞춤',
   'view:grid-guides': 'grid guides crosshair snap 눈금선 안내선 가이드 격자',
   'design:themes': 'design theme color palette font scheme 디자인 테마 색상표 스타일',
-  'view:gridcraft': 'gridcraft spreadsheet excel xlsx csv formula chart 그리드크래프트 스프레드시트 엑셀 표 계산 차트',
+  'view:spreadsheet': 'spreadsheet excel xlsx csv sheet formula chart 스프레드시트 엑셀 시트 표 계산 차트',
 };
 
 export function keywordsForCommand(id: string, label: string, shortcut?: string): string {

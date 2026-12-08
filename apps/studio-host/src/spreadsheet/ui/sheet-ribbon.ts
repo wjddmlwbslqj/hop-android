@@ -4,7 +4,7 @@ import { t } from '../../hop-i18n';
 
 export type GridRibbonTabId = 'home' | 'insert' | 'formulas' | 'data' | 'view';
 
-export interface GridcraftRibbonCallbacks {
+export interface SheetRibbonCallbacks {
   onUndo(): void;
   onRedo(): void;
   onCopy(): void;
@@ -39,46 +39,46 @@ export interface GridcraftRibbonCallbacks {
   onExitToDocs(): void;
 }
 
-export interface GridcraftRibbonController {
+export interface SheetRibbonController {
   element: HTMLElement;
   syncSelectionStyle(style?: CellStyle, state?: { canUndo?: boolean; canRedo?: boolean; showFormulas?: boolean }): void;
   destroy(): void;
 }
 
-export function createGridcraftRibbon(cb: GridcraftRibbonCallbacks): GridcraftRibbonController {
+export function createSheetRibbon(cb: SheetRibbonCallbacks): SheetRibbonController {
   const root = document.createElement('div');
-  root.id = 'hop-gc-ribbon';
-  root.className = 'hop-gc-ribbon';
+  root.id = 'hop-sh-ribbon';
+  root.className = 'hop-sh-ribbon';
 
   const tabStrip = document.createElement('div');
-  tabStrip.className = 'hop-gc-tabstrip';
+  tabStrip.className = 'hop-sh-tabstrip';
   const tabsRow = document.createElement('div');
-  tabsRow.className = 'hop-gc-tabs';
+  tabsRow.className = 'hop-sh-tabs';
   tabsRow.setAttribute('role', 'tablist');
 
   const quickRow = document.createElement('div');
-  quickRow.className = 'hop-gc-quick';
+  quickRow.className = 'hop-sh-quick';
 
   const mkPill = (label: string, onClick: () => void, primary = false, actionId?: string) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = `hop-gc-pill${primary ? ' is-primary' : ''}`;
-    if (actionId) b.dataset.gcAction = actionId;
+    b.className = `hop-sh-pill${primary ? ' is-primary' : ''}`;
+    if (actionId) b.dataset.shAction = actionId;
     b.textContent = label;
     b.addEventListener('click', onClick);
     return b;
   };
 
   quickRow.append(
-    mkPill(`💾 ${t('hop.gridcraft.exportXlsx')}`, cb.onExportXlsx, true, 'export-xlsx'),
+    mkPill(`💾 ${t('hop.sheet.exportXlsx')}`, cb.onExportXlsx, true, 'export-xlsx'),
     mkPill('CSV', cb.onExportCsv, false, 'export-csv'),
-    mkPill(`📄 ${t('hop.gridcraft.insertToDoc')}`, cb.onInsertTableIntoDoc, false, 'insert-to-doc'),
-    mkPill(`← ${t('hop.gridcraft.backToDocs')}`, cb.onExitToDocs, false, 'back-to-docs'),
+    mkPill(`📄 ${t('hop.sheet.insertToDoc')}`, cb.onInsertTableIntoDoc, false, 'insert-to-doc'),
+    mkPill(`← ${t('hop.sheet.backToDocs')}`, cb.onExitToDocs, false, 'back-to-docs'),
   );
   tabStrip.append(tabsRow, quickRow);
 
   const body = document.createElement('div');
-  body.className = 'hop-gc-ribbon-body';
+  body.className = 'hop-sh-ribbon-body';
 
   const tabButtons = new Map<GridRibbonTabId, HTMLButtonElement>();
   const panels = new Map<GridRibbonTabId, HTMLDivElement>();
@@ -96,15 +96,15 @@ export function createGridcraftRibbon(cb: GridcraftRibbonCallbacks): GridcraftRi
   const tabDefs: Array<[GridRibbonTabId, string]> = [
     ['home', t('hop.wordRibbon.tabHome')],
     ['insert', t('hop.wordRibbon.tabInsert')],
-    ['formulas', t('hop.gridcraft.tabFormulas')],
-    ['data', t('hop.gridcraft.tabData')],
+    ['formulas', t('hop.sheet.tabFormulas')],
+    ['data', t('hop.sheet.tabData')],
     ['view', t('hop.wordRibbon.tabView')],
   ];
   for (const [id, label] of tabDefs) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'hop-gc-tab';
-    btn.dataset.gcTab = id;
+    btn.className = 'hop-sh-tab';
+    btn.dataset.shTab = id;
     btn.textContent = label;
     btn.addEventListener('click', () => setActiveTab(id));
     tabButtons.set(id, btn);
@@ -114,8 +114,8 @@ export function createGridcraftRibbon(cb: GridcraftRibbonCallbacks): GridcraftRi
   const mkBtn = (label: string, title: string, onClick: () => void, actionId?: string) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'hop-gc-rbtn';
-    if (actionId) b.dataset.gcAction = actionId;
+    b.className = 'hop-sh-rbtn';
+    if (actionId) b.dataset.shAction = actionId;
     b.textContent = label;
     b.title = title;
     b.addEventListener('mousedown', (e) => e.preventDefault());
@@ -124,7 +124,7 @@ export function createGridcraftRibbon(cb: GridcraftRibbonCallbacks): GridcraftRi
   };
   const mkGroup = (items: HTMLElement[]) => {
     const g = document.createElement('div');
-    g.className = 'hop-gc-rgroup';
+    g.className = 'hop-sh-rgroup';
     g.append(...items);
     return g;
   };
@@ -132,25 +132,25 @@ export function createGridcraftRibbon(cb: GridcraftRibbonCallbacks): GridcraftRi
   const boldBtn = mkBtn('B', t('command.format.bold.label'), () => cb.onToggleStyle('bold'), 'bold');
   const italicBtn = mkBtn('I', t('command.format.italic.label'), () => cb.onToggleStyle('italic'), 'italic');
   const underlineBtn = mkBtn('U', t('command.format.underline.label'), () => cb.onToggleStyle('underline'), 'underline');
-  const wrapBtn = mkBtn('↩', t('hop.gridcraft.wrapText'), () => cb.onToggleStyle('wrap'), 'wrap');
+  const wrapBtn = mkBtn('↩', t('hop.sheet.wrapText'), () => cb.onToggleStyle('wrap'), 'wrap');
 
   const colorPick = document.createElement('input');
   colorPick.type = 'color';
-  colorPick.className = 'hop-gc-color';
+  colorPick.className = 'hop-sh-color';
   colorPick.value = '#111827';
-  colorPick.title = t('hop.gridcraft.textColor');
+  colorPick.title = t('hop.sheet.textColor');
   colorPick.addEventListener('change', () => cb.onSetStyle({ color: colorPick.value }));
 
   const bgPick = document.createElement('input');
   bgPick.type = 'color';
-  bgPick.className = 'hop-gc-color';
+  bgPick.className = 'hop-sh-color';
   bgPick.value = '#fef08a';
-  bgPick.title = t('hop.gridcraft.fillColor');
+  bgPick.title = t('hop.sheet.fillColor');
   bgPick.addEventListener('change', () => cb.onSetStyle({ bg: bgPick.value }));
 
   const homePanel = document.createElement('div');
-  homePanel.className = 'hop-gc-rpanel';
-  homePanel.dataset.gcPanel = 'home';
+  homePanel.className = 'hop-sh-rpanel';
+  homePanel.dataset.shPanel = 'home';
   homePanel.append(
     mkGroup([
       mkBtn('↶', t('command.edit.undo.label'), cb.onUndo, 'undo'),
@@ -159,47 +159,47 @@ export function createGridcraftRibbon(cb: GridcraftRibbonCallbacks): GridcraftRi
       mkBtn('✂', t('command.edit.cut.label'), cb.onCut, 'cut'),
       mkBtn('📋', t('command.edit.paste.label'), cb.onPaste, 'paste'),
     ]),
-    mkGroup([boldBtn, italicBtn, underlineBtn, colorPick, bgPick, mkBtn('⊞', t('hop.gridcraft.borders'), cb.onApplyAllBorders, 'borders')]),
+    mkGroup([boldBtn, italicBtn, underlineBtn, colorPick, bgPick, mkBtn('⊞', t('hop.sheet.borders'), cb.onApplyAllBorders, 'borders')]),
     mkGroup([
       mkBtn('⫷', t('command.format.alignLeft.label'), () => cb.onSetStyle({ hAlign: 'left' })),
       mkBtn('☰', t('command.format.alignCenter.label'), () => cb.onSetStyle({ hAlign: 'center' })),
       mkBtn('⫸', t('command.format.alignRight.label'), () => cb.onSetStyle({ hAlign: 'right' })),
       wrapBtn,
-      mkBtn(t('hop.gridcraft.merge'), t('hop.gridcraft.merge'), cb.onToggleMerge, 'merge'),
+      mkBtn(t('hop.sheet.merge'), t('hop.sheet.merge'), cb.onToggleMerge, 'merge'),
     ]),
     mkGroup([
-      mkBtn('₩', t('hop.gridcraft.fmtCurrency'), () => cb.onSetStyle({ numFmt: '₩#,##0' })),
-      mkBtn('%', t('hop.gridcraft.fmtPercent'), () => cb.onSetStyle({ numFmt: '0.0%' })),
-      mkBtn(',0', t('hop.gridcraft.fmtComma'), () => cb.onSetStyle({ numFmt: '#,##0' })),
-      mkBtn('.00', t('hop.gridcraft.fmtDecimal'), () => cb.onSetStyle({ numFmt: '#,##0.00' })),
-      mkBtn('📅', t('hop.gridcraft.fmtDate'), () => cb.onSetStyle({ numFmt: 'yyyy-mm-dd' })),
+      mkBtn('₩', t('hop.sheet.fmtCurrency'), () => cb.onSetStyle({ numFmt: '₩#,##0' })),
+      mkBtn('%', t('hop.sheet.fmtPercent'), () => cb.onSetStyle({ numFmt: '0.0%' })),
+      mkBtn(',0', t('hop.sheet.fmtComma'), () => cb.onSetStyle({ numFmt: '#,##0' })),
+      mkBtn('.00', t('hop.sheet.fmtDecimal'), () => cb.onSetStyle({ numFmt: '#,##0.00' })),
+      mkBtn('📅', t('hop.sheet.fmtDate'), () => cb.onSetStyle({ numFmt: 'yyyy-mm-dd' })),
       mkBtn('⌫', t('hop.format.clearFormatting'), () => cb.onClear('all')),
     ]),
   );
 
   const insertPanel = document.createElement('div');
-  insertPanel.className = 'hop-gc-rpanel';
-  insertPanel.dataset.gcPanel = 'insert';
+  insertPanel.className = 'hop-sh-rpanel';
+  insertPanel.dataset.shPanel = 'insert';
   insertPanel.append(
     mkGroup([
-      mkBtn(`📊 ${t('hop.gridcraft.chartColumn')}`, t('hop.gridcraft.chartColumn'), () => cb.onInsertChart('column'), 'chart-column'),
-      mkBtn(`📶 ${t('hop.gridcraft.chartBar')}`, t('hop.gridcraft.chartBar'), () => cb.onInsertChart('bar')),
-      mkBtn(`📈 ${t('hop.gridcraft.chartLine')}`, t('hop.gridcraft.chartLine'), () => cb.onInsertChart('line')),
-      mkBtn(`🥧 ${t('hop.gridcraft.chartPie')}`, t('hop.gridcraft.chartPie'), () => cb.onInsertChart('pie')),
+      mkBtn(`📊 ${t('hop.sheet.chartColumn')}`, t('hop.sheet.chartColumn'), () => cb.onInsertChart('column'), 'chart-column'),
+      mkBtn(`📶 ${t('hop.sheet.chartBar')}`, t('hop.sheet.chartBar'), () => cb.onInsertChart('bar')),
+      mkBtn(`📈 ${t('hop.sheet.chartLine')}`, t('hop.sheet.chartLine'), () => cb.onInsertChart('line')),
+      mkBtn(`🥧 ${t('hop.sheet.chartPie')}`, t('hop.sheet.chartPie'), () => cb.onInsertChart('pie')),
     ]),
     mkGroup([
-      mkBtn(`+${t('hop.gridcraft.row')}`, t('hop.gridcraft.insertRow'), cb.onInsertRow),
-      mkBtn(`−${t('hop.gridcraft.row')}`, t('hop.gridcraft.deleteRow'), cb.onDeleteRow),
-      mkBtn(`+${t('hop.gridcraft.col')}`, t('hop.gridcraft.insertCol'), cb.onInsertCol),
-      mkBtn(`−${t('hop.gridcraft.col')}`, t('hop.gridcraft.deleteCol'), cb.onDeleteCol),
-      mkBtn(`💬 ${t('hop.gridcraft.note')}`, t('hop.gridcraft.note'), cb.onEditNote),
+      mkBtn(`+${t('hop.sheet.row')}`, t('hop.sheet.insertRow'), cb.onInsertRow),
+      mkBtn(`−${t('hop.sheet.row')}`, t('hop.sheet.deleteRow'), cb.onDeleteRow),
+      mkBtn(`+${t('hop.sheet.col')}`, t('hop.sheet.insertCol'), cb.onInsertCol),
+      mkBtn(`−${t('hop.sheet.col')}`, t('hop.sheet.deleteCol'), cb.onDeleteCol),
+      mkBtn(`💬 ${t('hop.sheet.note')}`, t('hop.sheet.note'), cb.onEditNote),
     ]),
   );
 
-  const showFormulasBtn = mkBtn(`f(x) ${t('hop.gridcraft.showFormulas')}`, t('hop.gridcraft.showFormulas'), cb.onToggleShowFormulas, 'show-formulas');
+  const showFormulasBtn = mkBtn(`f(x) ${t('hop.sheet.showFormulas')}`, t('hop.sheet.showFormulas'), cb.onToggleShowFormulas, 'show-formulas');
   const formulasPanel = document.createElement('div');
-  formulasPanel.className = 'hop-gc-rpanel';
-  formulasPanel.dataset.gcPanel = 'formulas';
+  formulasPanel.className = 'hop-sh-rpanel';
+  formulasPanel.dataset.shPanel = 'formulas';
   formulasPanel.append(
     mkGroup([
       mkBtn('Σ AutoSum', 'SUM', cb.onAutoSum, 'autosum'),
@@ -215,42 +215,42 @@ export function createGridcraftRibbon(cb: GridcraftRibbonCallbacks): GridcraftRi
   );
 
   const dataPanel = document.createElement('div');
-  dataPanel.className = 'hop-gc-rpanel';
-  dataPanel.dataset.gcPanel = 'data';
+  dataPanel.className = 'hop-sh-rpanel';
+  dataPanel.dataset.shPanel = 'data';
   dataPanel.append(
     mkGroup([
-      mkBtn('↑ A→Z', t('hop.gridcraft.sortAsc'), () => cb.onSort(true), 'sort-asc'),
-      mkBtn('↓ Z→A', t('hop.gridcraft.sortDesc'), () => cb.onSort(false), 'sort-desc'),
-      mkBtn(`▽ ${t('hop.gridcraft.filter')}`, t('hop.gridcraft.filter'), cb.onToggleFilter, 'filter'),
+      mkBtn('↑ A→Z', t('hop.sheet.sortAsc'), () => cb.onSort(true), 'sort-asc'),
+      mkBtn('↓ Z→A', t('hop.sheet.sortDesc'), () => cb.onSort(false), 'sort-desc'),
+      mkBtn(`▽ ${t('hop.sheet.filter')}`, t('hop.sheet.filter'), cb.onToggleFilter, 'filter'),
     ]),
     mkGroup([
-      mkBtn(t('hop.gridcraft.condColorScale'), t('hop.gridcraft.condColorScale'), () => cb.onApplyConditional('colorScale')),
-      mkBtn(t('hop.gridcraft.condDataBar'), t('hop.gridcraft.condDataBar'), () => cb.onApplyConditional('dataBar')),
-      mkBtn(t('hop.gridcraft.condClear'), t('hop.gridcraft.condClear'), () => cb.onApplyConditional('clear')),
+      mkBtn(t('hop.sheet.condColorScale'), t('hop.sheet.condColorScale'), () => cb.onApplyConditional('colorScale')),
+      mkBtn(t('hop.sheet.condDataBar'), t('hop.sheet.condDataBar'), () => cb.onApplyConditional('dataBar')),
+      mkBtn(t('hop.sheet.condClear'), t('hop.sheet.condClear'), () => cb.onApplyConditional('clear')),
       mkBtn(`🔍 ${t('command.edit.find.label')}`, t('command.edit.find.label'), cb.onToggleFind, 'find'),
     ]),
   );
 
   const viewPanel = document.createElement('div');
-  viewPanel.className = 'hop-gc-rpanel';
-  viewPanel.dataset.gcPanel = 'view';
+  viewPanel.className = 'hop-sh-rpanel';
+  viewPanel.dataset.shPanel = 'view';
   viewPanel.append(
     mkGroup([
-      mkBtn(t('hop.gridcraft.freezeTop'), t('hop.gridcraft.freezeTop'), () => cb.onFreeze('topRow')),
-      mkBtn(t('hop.gridcraft.freezeCol'), t('hop.gridcraft.freezeCol'), () => cb.onFreeze('firstCol')),
-      mkBtn(t('hop.gridcraft.freezeSelection'), t('hop.gridcraft.freezeSelection'), () => cb.onFreeze('selection')),
-      mkBtn(t('hop.gridcraft.unfreeze'), t('hop.gridcraft.unfreeze'), () => cb.onFreeze('none')),
+      mkBtn(t('hop.sheet.freezeTop'), t('hop.sheet.freezeTop'), () => cb.onFreeze('topRow')),
+      mkBtn(t('hop.sheet.freezeCol'), t('hop.sheet.freezeCol'), () => cb.onFreeze('firstCol')),
+      mkBtn(t('hop.sheet.freezeSelection'), t('hop.sheet.freezeSelection'), () => cb.onFreeze('selection')),
+      mkBtn(t('hop.sheet.unfreeze'), t('hop.sheet.unfreeze'), () => cb.onFreeze('none')),
     ]),
     mkGroup([
-      mkBtn(t('hop.gridcraft.gridlines'), t('hop.gridcraft.gridlines'), cb.onToggleGridlines),
-      mkBtn(`🪪 ${t('hop.gridcraft.cardsView')}`, t('hop.gridcraft.cardsView'), cb.onToggleCards, 'cards-view'),
+      mkBtn(t('hop.sheet.gridlines'), t('hop.sheet.gridlines'), cb.onToggleGridlines),
+      mkBtn(`🪪 ${t('hop.sheet.cardsView')}`, t('hop.sheet.cardsView'), cb.onToggleCards, 'cards-view'),
     ]),
     mkGroup([
       mkBtn(`📂 ${t('command.file.open.label')}`, t('command.file.open.label'), cb.onOpenFile),
-      mkBtn(t('hop.gridcraft.sampleSales'), t('hop.gridcraft.sampleSales'), () => cb.onLoadSample('sales')),
-      mkBtn(t('hop.gridcraft.sampleBudget'), t('hop.gridcraft.sampleBudget'), () => cb.onLoadSample('budget')),
-      mkBtn(t('hop.gridcraft.sampleGrades'), t('hop.gridcraft.sampleGrades'), () => cb.onLoadSample('grades')),
-      mkBtn(t('hop.gridcraft.sampleBlank'), t('hop.gridcraft.sampleBlank'), () => cb.onLoadSample('blank')),
+      mkBtn(t('hop.sheet.sampleSales'), t('hop.sheet.sampleSales'), () => cb.onLoadSample('sales')),
+      mkBtn(t('hop.sheet.sampleBudget'), t('hop.sheet.sampleBudget'), () => cb.onLoadSample('budget')),
+      mkBtn(t('hop.sheet.sampleGrades'), t('hop.sheet.sampleGrades'), () => cb.onLoadSample('grades')),
+      mkBtn(t('hop.sheet.sampleBlank'), t('hop.sheet.sampleBlank'), () => cb.onLoadSample('blank')),
     ]),
   );
 

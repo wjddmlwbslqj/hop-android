@@ -162,7 +162,7 @@ export function createEmptySheet(name = 'Sheet1', id?: string): Worksheet {
   };
 }
 
-export function createWorkbook(title = 'GridCraft.xlsx', sheets?: Worksheet[]): Workbook {
+export function createWorkbook(title = 'Workbook.xlsx', sheets?: Worksheet[]): Workbook {
   return {
     title,
     sheets: sheets && sheets.length > 0 ? sheets : [createEmptySheet('Sheet1', 'sheet-1')],

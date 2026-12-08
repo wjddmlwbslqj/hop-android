@@ -8,7 +8,7 @@ import {
   DOCUMENT_TEMPLATES,
   type DocumentTemplateId,
 } from '../host/wordcraft/document-templates';
-import type { SampleWorkbookId } from '../gridcraft/engine/sample-workbooks';
+import type { SampleWorkbookId } from '../spreadsheet/engine/sample-workbooks';
 
 type HomeScreenBridge = Partial<Pick<
   DesktopBridgeApi,
@@ -21,7 +21,7 @@ interface HomeScreenActions {
   createNewDocument(): void;
   createNewDocxDocument?: () => void;
   createFromTemplate?: (templateId: DocumentTemplateId, format: 'docx' | 'hwp') => void;
-  openGridcraft?: (sampleId?: SampleWorkbookId) => void;
+  openSpreadsheet?: (sampleId?: SampleWorkbookId) => void;
   onBeforeDocumentReplace?: () => void;
   onDocumentLoaded(payload: unknown): void;
   setMessage(message: string): void;
@@ -74,36 +74,36 @@ export class HomeScreen {
     root.append(
       this.createHero(),
       this.createTemplatesSection(),
-      this.createGridcraftSection(),
+      this.createSpreadsheetSection(),
       this.createRecentSection(),
       this.createDropHint(),
     );
     return root;
   }
 
-  private createGridcraftSection(): HTMLElement {
+  private createSpreadsheetSection(): HTMLElement {
     const section = document.createElement('section');
-    section.className = 'home-gridcraft-section';
+    section.className = 'home-sheet-section';
 
     const header = document.createElement('div');
     header.className = 'home-section-header';
     const heading = document.createElement('h2');
     heading.className = 'home-section-title';
-    heading.textContent = t('hop.gridcraft.title');
+    heading.textContent = t('hop.sheet.title');
     header.appendChild(heading);
 
     const grid = document.createElement('div');
-    grid.className = 'home-gridcraft-grid';
+    grid.className = 'home-sheet-grid';
     const samples: Array<{ id: SampleWorkbookId; icon: string; titleKey: Parameters<typeof t>[0]; descKey: Parameters<typeof t>[0] }> = [
-      { id: 'sales', icon: '📈', titleKey: 'hop.gridcraft.sampleSales', descKey: 'hop.gridcraft.sampleSalesDesc' },
-      { id: 'budget', icon: '💰', titleKey: 'hop.gridcraft.sampleBudget', descKey: 'hop.gridcraft.sampleBudgetDesc' },
-      { id: 'grades', icon: '🎓', titleKey: 'hop.gridcraft.sampleGrades', descKey: 'hop.gridcraft.sampleGradesDesc' },
+      { id: 'sales', icon: '📈', titleKey: 'hop.sheet.sampleSales', descKey: 'hop.sheet.sampleSalesDesc' },
+      { id: 'budget', icon: '💰', titleKey: 'hop.sheet.sampleBudget', descKey: 'hop.sheet.sampleBudgetDesc' },
+      { id: 'grades', icon: '🎓', titleKey: 'hop.sheet.sampleGrades', descKey: 'hop.sheet.sampleGradesDesc' },
     ];
     for (const s of samples) {
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'home-gridcraft-card';
-      card.dataset.gridcraftSample = s.id;
+      card.className = 'home-sheet-card';
+      card.dataset.sheetSample = s.id;
       const iconEl = document.createElement('span');
       iconEl.className = 'home-template-icon';
       iconEl.textContent = s.icon;
@@ -115,7 +115,7 @@ export class HomeScreen {
       descEl.textContent = t(s.descKey);
       card.append(iconEl, titleEl, descEl);
       card.addEventListener('click', () => {
-        this.actions.openGridcraft?.(s.id);
+        this.actions.openSpreadsheet?.(s.id);
       });
       grid.appendChild(card);
     }
@@ -219,8 +219,8 @@ export class HomeScreen {
       this.createActionButton(t('hop.home.newDocxTitle'), t('hop.home.newDocxDescription'), () => {
         (this.actions.createNewDocxDocument ?? this.actions.createNewDocument)();
       }),
-      this.createActionButton(t('hop.gridcraft.newActionTitle'), t('hop.gridcraft.newActionDesc'), () => {
-        this.actions.openGridcraft?.('blank');
+      this.createActionButton(t('hop.sheet.newActionTitle'), t('hop.sheet.newActionDesc'), () => {
+        this.actions.openSpreadsheet?.('blank');
       }),
     );
     hero.append(title, subtitle, actions);

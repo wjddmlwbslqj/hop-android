@@ -5,7 +5,6 @@ import {
   CommandRegistry,
   formatCommands,
   pageCommands,
-  tableCommands,
   toolCommands,
   viewCommands,
 } from '@/upstream/commands';
@@ -14,6 +13,7 @@ import type { DocumentDirtyState, EventBus, WasmBridge } from '@/upstream/core';
 import { editCommands } from '@/command/commands/edit';
 import { fileCommands } from '@/command/commands/file';
 import { insertCommands } from '../command/commands/insert';
+import { tableCommands } from '../command/commands/table';
 import { assertUniqueCommandIds } from '../command/replace-upstream-commands';
 import { toolbarLabelsCommand } from './toolbar-labels';
 import { languageCommands } from './language';
@@ -29,7 +29,7 @@ import { gridGuidesCommand } from './deckcraft/grid-guides';
 import { selectionPaneCommand } from './deckcraft/selection-pane';
 import { slideSorterCommand } from './deckcraft/slide-sorter';
 import { slideshowCommand } from './deckcraft/slideshow';
-import { viewGridcraftCommand } from '../gridcraft/gridcraft-commands';
+import { viewSpreadsheetCommand } from '../spreadsheet/spreadsheet-commands';
 import { t } from '../hop-i18n';
 
 interface CommandRuntimeDependencies {
@@ -67,7 +67,7 @@ const commandContributions: readonly CommandDef[][] = [
     slideSorterCommand,
     selectionPaneCommand,
     gridGuidesCommand,
-    viewGridcraftCommand,
+    viewSpreadsheetCommand,
   ],
   [...formatCommands, ...formatPowerupCommands],
   insertCommands,

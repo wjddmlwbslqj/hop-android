@@ -5,7 +5,6 @@ import {
   insertCommands,
   formatCommands,
   pageCommands,
-  tableCommands,
   toolCommands,
   viewCommands,
 } from '@/upstream/commands';
@@ -23,9 +22,10 @@ import { gridGuidesCommand } from '../host/deckcraft/grid-guides';
 import { selectionPaneCommand } from '../host/deckcraft/selection-pane';
 import { slideSorterCommand } from '../host/deckcraft/slide-sorter';
 import { slideshowCommand } from '../host/deckcraft/slideshow';
-import { viewGridcraftCommand } from '../gridcraft/gridcraft-commands';
+import { viewSpreadsheetCommand } from '../spreadsheet/spreadsheet-commands';
 import { editCommands } from './commands/edit';
 import { fileCommands } from './commands/file';
+import { tableCommands } from './commands/table';
 import { assertUniqueCommandIds, replaceUpstreamCommands } from './replace-upstream-commands';
 import { defaultShortcuts } from './shortcut-map';
 
@@ -45,7 +45,7 @@ const productionCommandGroups = [
     slideSorterCommand,
     selectionPaneCommand,
     gridGuidesCommand,
-    viewGridcraftCommand,
+    viewSpreadsheetCommand,
   ],
   [...formatCommands, ...formatPowerupCommands],
   insertCommands,

@@ -57,10 +57,10 @@ const hopShortcuts: [ShortcutDef, string][] = [
   [{ key: '.', code: 'Period', ctrl: true, shift: true }, 'format:grow-font'],
   [{ key: '<', ctrl: true, shift: true }, 'format:shrink-font'],
   [{ key: ',', code: 'Comma', ctrl: true, shift: true }, 'format:shrink-font'],
-  // DeckCraft & GridCraft
+  // 프레젠테이션 & 스프레드시트
   [{ key: 'F5', shift: true }, 'view:slideshow'],
-  [{ key: 'g', code: 'KeyG', alt: true, shift: true }, 'view:gridcraft'],
-  [{ key: 'ㅎ', code: 'KeyG', alt: true, shift: true }, 'view:gridcraft'],
+  [{ key: 'g', code: 'KeyG', alt: true, shift: true }, 'view:spreadsheet'],
+  [{ key: 'ㅎ', code: 'KeyG', alt: true, shift: true }, 'view:spreadsheet'],
 ];
 
 const hopShortcutKeys = new Set(hopShortcuts.map(([shortcut]) => shortcutKey(shortcut)));
@@ -109,7 +109,7 @@ const NO_DOCUMENT_SHORTCUT_COMMANDS = new Set([
   'file:save-as',
   'file:print',
   'tools:tell-me',
-  'view:gridcraft',
+  'view:spreadsheet',
   'file:new-spreadsheet',
 ]);
 

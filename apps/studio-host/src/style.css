@@ -32,7 +32,7 @@
 @import './styles/format-mode.css';
 @import './styles/wordcraft-features.css';
 @import './styles/deckcraft-features.css';
-@import './styles/gridcraft.css';
+@import './styles/spreadsheet.css';
 
 /* ==========================================================================
    Android WebView Input, IME & Touch Optimization

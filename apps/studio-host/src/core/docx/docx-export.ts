@@ -25,6 +25,7 @@ export interface DocxExportWasm {
   getControlImageData(sec: number, para: number, cellPathJson: string, ci: number): Uint8Array;
   getControlImageMime(sec: number, para: number, cellPathJson: string, ci: number): string;
   getTableCellBboxes(sec: number, para: number, ci: number): unknown;
+  getCellProperties?(sec: number, para: number, ci: number, cellIdx: number): unknown;
   getCellParagraphCount(sec: number, para: number, ci: number, cellIdx: number): number;
   getCellParagraphLength(sec: number, para: number, ci: number, cellIdx: number, cellPara: number): number;
   getTextInCell(sec: number, para: number, ci: number, cellIdx: number, cellPara: number, start: number, count: number): string;
@@ -222,6 +223,22 @@ function serializeTable(doc: DocxExportNativeDoc, sec: number, para: number, ci:
       if (slot.colSpan > 1) tcPrParts.push(`<w:gridSpan w:val="${slot.colSpan}"/>`);
       if (slot.vMerge === 'restart') tcPrParts.push('<w:vMerge w:val="restart"/>');
       else if (slot.vMerge === 'continue') tcPrParts.push('<w:vMerge/>');
+      if (slot.origin) {
+        const cellProps = parseJsonValue<{ fillType?: string; fillColor?: string }>(
+          doc.getCellProperties?.(sec, para, ci, slot.cellIdx),
+          {},
+        );
+        const fillHex = typeof cellProps.fillColor === 'string'
+          ? cellProps.fillColor.replace(/^#/, '').trim()
+          : '';
+        if (
+          cellProps.fillType === 'solid' &&
+          /^[0-9a-fA-F]{6}$/.test(fillHex) &&
+          fillHex.toLowerCase() !== 'ffffff'
+        ) {
+          tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${fillHex.toUpperCase()}"/>`);
+        }
+      }
       const tcPr = tcPrParts.length > 0 ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
 
       if (!slot.origin) {

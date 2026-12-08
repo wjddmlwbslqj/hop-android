@@ -18,7 +18,7 @@ import { formatCellValue, parseUserInput } from './number-format';
 import { createSampleWorkbook } from './sample-workbooks';
 import { cellKey, createEmptySheet, createWorkbook, getCell, mergeRange } from './workbook-model';
 
-describe('GridCraft calculation engine', () => {
+describe('HOP spreadsheet calculation engine', () => {
   it('converts column names, parses A1 references, and shifts relative refs while locking $ refs', () => {
     expect(colIndexToName(0)).toBe('A');
     expect(colIndexToName(25)).toBe('Z');

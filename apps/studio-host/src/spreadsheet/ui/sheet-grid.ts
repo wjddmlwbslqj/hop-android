@@ -11,7 +11,7 @@ import {
   GRID_MAX_ROWS,
   type Worksheet,
 } from '../engine/workbook-model';
-import { renderChartsLayer } from './gridcraft-charts';
+import { renderChartsLayer } from './sheet-charts';
 import { t } from '../../hop-i18n';
 
 export const HEADER_COL_W = 46;
@@ -26,6 +26,9 @@ export interface GridViewportCallbacks {
   getSelection(): RangeCoord;
   isEditing(): boolean;
   getEditText(): string;
+  getGridBounds?: () => { rows: number; cols: number };
+  idPrefix?: string;
+  showCharts?: boolean;
   onSelect(active: { row: number; col: number }, anchor: { row: number; col: number }): void;
   onStartEdit(row: number, col: number, initialText?: string): void;
   onEditInput(text: string): void;
@@ -40,7 +43,7 @@ export interface GridViewportCallbacks {
   onDeleteChart: Parameters<typeof renderChartsLayer>[2]['onDeleteChart'];
 }
 
-export class GridcraftGrid {
+export class SheetGrid {
   readonly scrollEl: HTMLDivElement;
   private readonly spacerEl: HTMLDivElement;
   private readonly stickyLayerEl: HTMLDivElement;
@@ -59,55 +62,83 @@ export class GridcraftGrid {
   private renderedOnce = false;
   private dragAnchor: { row: number; col: number } | null = null;
   private fillingSource: RangeCoord | null = null;
+  private readonly handleWindowPointerUp: (e: PointerEvent) => void;
 
   constructor(private readonly cb: GridViewportCallbacks) {
+    const prefix = cb.idPrefix ?? 'hop-sh';
+
     this.scrollEl = document.createElement('div');
-    this.scrollEl.id = 'hop-gc-grid-scroll';
-    this.scrollEl.className = 'hop-gc-grid-scroll';
+    this.scrollEl.id = `${prefix}-grid-scroll`;
+    this.scrollEl.className = 'hop-sh-grid-scroll';
     this.scrollEl.tabIndex = 0;
 
     this.spacerEl = document.createElement('div');
-    this.spacerEl.className = 'hop-gc-spacer';
+    this.spacerEl.className = 'hop-sh-spacer';
 
     this.cellsLayerEl = document.createElement('div');
-    this.cellsLayerEl.className = 'hop-gc-cells-layer';
+    this.cellsLayerEl.className = 'hop-sh-cells-layer';
 
     this.chartsLayerEl = document.createElement('div');
-    this.chartsLayerEl.id = 'hop-gc-charts-layer';
-    this.chartsLayerEl.className = 'hop-gc-charts-layer';
+    this.chartsLayerEl.id = `${prefix}-charts-layer`;
+    this.chartsLayerEl.className = 'hop-sh-charts-layer';
 
     this.overlayLayerEl = document.createElement('div');
-    this.overlayLayerEl.className = 'hop-gc-overlay-layer';
+    this.overlayLayerEl.className = 'hop-sh-overlay-layer';
 
     this.selBoxEl = document.createElement('div');
-    this.selBoxEl.className = 'hop-gc-selection-box';
+    this.selBoxEl.className = 'hop-sh-selection-box';
 
     this.fillHandleEl = document.createElement('div');
-    this.fillHandleEl.id = 'hop-gc-fill-handle';
-    this.fillHandleEl.className = 'hop-gc-fill-handle';
+    this.fillHandleEl.id = `${prefix}-fill-handle`;
+    this.fillHandleEl.className = 'hop-sh-fill-handle';
 
     this.editorEl = document.createElement('input');
     this.editorEl.type = 'text';
-    this.editorEl.id = 'hop-gc-cell-editor';
-    this.editorEl.className = 'hop-gc-cell-editor';
+    this.editorEl.id = `${prefix}-cell-editor`;
+    this.editorEl.className = 'hop-sh-cell-editor';
     this.editorEl.hidden = true;
 
     this.overlayLayerEl.append(this.selBoxEl, this.fillHandleEl, this.editorEl);
 
     this.stickyLayerEl = document.createElement('div');
-    this.stickyLayerEl.className = 'hop-gc-sticky-headers';
+    this.stickyLayerEl.className = 'hop-sh-sticky-headers';
     this.cornerEl = document.createElement('div');
-    this.cornerEl.className = 'hop-gc-corner';
+    this.cornerEl.className = 'hop-sh-corner';
     this.colHeadersEl = document.createElement('div');
-    this.colHeadersEl.className = 'hop-gc-col-headers';
+    this.colHeadersEl.className = 'hop-sh-col-headers';
     this.rowHeadersEl = document.createElement('div');
-    this.rowHeadersEl.className = 'hop-gc-row-headers';
+    this.rowHeadersEl.className = 'hop-sh-row-headers';
     this.stickyLayerEl.append(this.cornerEl, this.colHeadersEl, this.rowHeadersEl);
 
     this.spacerEl.append(this.cellsLayerEl, this.chartsLayerEl, this.overlayLayerEl);
     this.scrollEl.append(this.stickyLayerEl, this.spacerEl);
 
+    this.handleWindowPointerUp = (e: PointerEvent) => {
+      if (this.fillingSource) {
+        const src = this.fillingSource;
+        this.fillingSource = null;
+        const hit = this.pointToCell(e.clientX, e.clientY);
+        if (hit) {
+          const target = normalizeRange(
+            { row: Math.min(src.startRow, hit.row), col: Math.min(src.startCol, hit.col) },
+            { row: Math.max(src.endRow, hit.row), col: Math.max(src.endCol, hit.col) },
+          );
+          this.cb.onAutoFill(src, target);
+        }
+        return;
+      }
+      this.dragAnchor = null;
+    };
+
     this.bindEvents();
+  }
+
+  private maxRows(): number {
+    return Math.max(1, Math.min(GRID_MAX_ROWS, this.cb.getGridBounds?.().rows ?? GRID_MAX_ROWS));
+  }
+
+  private maxCols(): number {
+    return Math.max(1, Math.min(GRID_MAX_COLS, this.cb.getGridBounds?.().cols ?? GRID_MAX_COLS));
   }
 
   private colWidth(col: number): number {
@@ -133,13 +164,15 @@ export class GridcraftGrid {
 
   private totalWidth(): number {
     let w = HEADER_COL_W;
-    for (let c = 0; c < GRID_MAX_COLS; c += 1) w += this.colWidth(c);
+    const cols = this.maxCols();
+    for (let c = 0; c < cols; c += 1) w += this.colWidth(c);
     return w;
   }
 
   private totalHeight(): number {
     let h = HEADER_ROW_H;
-    for (let r = 0; r < GRID_MAX_ROWS; r += 1) h += this.rowHeight(r);
+    const rows = this.maxRows();
+    for (let r = 0; r < rows; r += 1) h += this.rowHeight(r);
     return h;
   }
 
@@ -150,9 +183,11 @@ export class GridcraftGrid {
     const y = (clientY - rect.top) / zoom + this.scrollEl.scrollTop;
     if (x < HEADER_COL_W || y < HEADER_ROW_H) return null;
 
+    const cols = this.maxCols();
+    const rows = this.maxRows();
     let accX = HEADER_COL_W;
-    let col = GRID_MAX_COLS - 1;
-    for (let c = 0; c < GRID_MAX_COLS; c += 1) {
+    let col = cols - 1;
+    for (let c = 0; c < cols; c += 1) {
       const cw = this.colWidth(c);
       if (x < accX + cw) {
         col = c;
@@ -162,8 +197,8 @@ export class GridcraftGrid {
     }
 
     let accY = HEADER_ROW_H;
-    let row = GRID_MAX_ROWS - 1;
-    for (let r = 0; r < GRID_MAX_ROWS; r += 1) {
+    let row = rows - 1;
+    for (let r = 0; r < rows; r += 1) {
       const rh = this.rowHeight(r);
       if (rh > 0 && y < accY + rh) {
         row = r;
@@ -200,22 +235,22 @@ export class GridcraftGrid {
     const checked = new Set(activeAllowed ?? values);
 
     const popup = document.createElement('div');
-    popup.className = 'hop-gc-filter-popup';
+    popup.className = 'hop-sh-filter-popup';
     const rect = anchor.getBoundingClientRect();
     const hostRect = this.scrollEl.getBoundingClientRect();
     popup.style.left = `${Math.max(4, rect.left - hostRect.left - 120)}px`;
     popup.style.top = `${Math.max(24, rect.bottom - hostRect.top + 4)}px`;
 
     const title = document.createElement('div');
-    title.className = 'hop-gc-fp-title';
-    title.textContent = `${this.colLetter(col)} ${t('hop.gridcraft.filter')}`;
+    title.className = 'hop-sh-fp-title';
+    title.textContent = `${this.colLetter(col)} ${t('hop.sheet.filter')}`;
     popup.appendChild(title);
 
     const list = document.createElement('div');
-    list.className = 'hop-gc-fp-list';
+    list.className = 'hop-sh-fp-list';
     for (const val of values) {
       const lbl = document.createElement('label');
-      lbl.className = 'hop-gc-fp-item';
+      lbl.className = 'hop-sh-fp-item';
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = checked.has(val);
@@ -224,17 +259,17 @@ export class GridcraftGrid {
         else checked.delete(val);
       });
       const span = document.createElement('span');
-      span.textContent = val || t('hop.gridcraft.blank');
+      span.textContent = val || t('hop.sheet.blank');
       lbl.append(cb, span);
       list.appendChild(lbl);
     }
     popup.appendChild(list);
 
     const actions = document.createElement('div');
-    actions.className = 'hop-gc-fp-actions';
+    actions.className = 'hop-sh-fp-actions';
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
-    clearBtn.textContent = t('hop.gridcraft.filterClear');
+    clearBtn.textContent = t('hop.sheet.filterClear');
     clearBtn.addEventListener('click', () => {
       this.closeFilterPopup();
       this.cb.onFilterColumnChange(col, null);
@@ -260,7 +295,7 @@ export class GridcraftGrid {
 
     this.cellsLayerEl.addEventListener('pointerdown', (e) => {
       this.closeFilterPopup();
-      const targetCell = (e.target as HTMLElement).closest<HTMLElement>('.hop-gc-cell');
+      const targetCell = (e.target as HTMLElement).closest<HTMLElement>('.hop-sh-cell');
       if (!targetCell) return;
       const row = Number(targetCell.dataset.row);
       const col = Number(targetCell.dataset.col);
@@ -307,25 +342,10 @@ export class GridcraftGrid {
       }
     });
 
-    window.addEventListener('pointerup', (e) => {
-      if (this.fillingSource) {
-        const src = this.fillingSource;
-        this.fillingSource = null;
-        const hit = this.pointToCell(e.clientX, e.clientY);
-        if (hit) {
-          const target = normalizeRange(
-            { row: Math.min(src.startRow, hit.row), col: Math.min(src.startCol, hit.col) },
-            { row: Math.max(src.endRow, hit.row), col: Math.max(src.endCol, hit.col) },
-          );
-          this.cb.onAutoFill(src, target);
-        }
-        return;
-      }
-      this.dragAnchor = null;
-    });
+    window.addEventListener('pointerup', this.handleWindowPointerUp);
 
     this.cellsLayerEl.addEventListener('dblclick', (e) => {
-      const targetCell = (e.target as HTMLElement).closest<HTMLElement>('.hop-gc-cell');
+      const targetCell = (e.target as HTMLElement).closest<HTMLElement>('.hop-sh-cell');
       if (!targetCell) return;
       const row = Number(targetCell.dataset.row);
       const col = Number(targetCell.dataset.col);
@@ -423,23 +443,29 @@ export class GridcraftGrid {
   }
 
   private renderRefHighlights(formulaText: string): void {
-    this.overlayLayerEl.querySelectorAll('.hop-gc-ref-box').forEach((el) => el.remove());
+    this.overlayLayerEl.querySelectorAll('.hop-sh-ref-box').forEach((el) => el.remove());
     if (!formulaText.startsWith('=')) return;
     const spans = extractFormulaRefs(formulaText);
     const activeSheetName = this.cb.getSheetName().toLowerCase();
+    const rows = this.maxRows();
+    const cols = this.maxCols();
 
     for (const span of spans) {
       if (span.sheet && span.sheet.toLowerCase() !== activeSheetName) continue;
       const parsed = parseRangeRef(span.range);
       if (!parsed) continue;
+      const startRow = Math.min(rows - 1, Math.max(0, parsed.startRow));
+      const endRow = Math.min(rows - 1, Math.max(startRow, parsed.endRow));
+      const startCol = Math.min(cols - 1, Math.max(0, parsed.startCol));
+      const endCol = Math.min(cols - 1, Math.max(startCol, parsed.endCol));
       const box = document.createElement('div');
-      box.className = 'hop-gc-ref-box';
-      const x = this.colLeft(parsed.startCol);
-      const y = this.rowTop(parsed.startRow);
+      box.className = 'hop-sh-ref-box';
+      const x = this.colLeft(startCol);
+      const y = this.rowTop(startRow);
       let w = 0;
-      for (let c = parsed.startCol; c <= parsed.endCol; c += 1) w += this.colWidth(c);
+      for (let c = startCol; c <= endCol; c += 1) w += this.colWidth(c);
       let h = 0;
-      for (let r = parsed.startRow; r <= parsed.endRow; r += 1) h += this.rowHeight(r);
+      for (let r = startRow; r <= endRow; r += 1) h += this.rowHeight(r);
       box.style.left = `${x}px`;
       box.style.top = `${y}px`;
       box.style.width = `${w}px`;
@@ -451,6 +477,8 @@ export class GridcraftGrid {
 
   render(): void {
     const sheet = this.cb.getSheet();
+    const rowsLimit = this.maxRows();
+    const colsLimit = this.maxCols();
     this.hiddenRows = computeHiddenFilterRows(sheet);
     const zoom = this.cb.getZoom();
     const totalW = this.totalWidth();
@@ -468,21 +496,19 @@ export class GridcraftGrid {
     this.stickyLayerEl.style.transform = zoom !== 1 ? `scale(${zoom})` : '';
     this.stickyLayerEl.style.transformOrigin = 'top left';
 
-    // Visible columns window
     const visibleCols: number[] = [];
     let x = HEADER_COL_W;
-    for (let c = 0; c < GRID_MAX_COLS; c += 1) {
+    for (let c = 0; c < colsLimit; c += 1) {
       const w = this.colWidth(c);
       if (x + w >= scrollLeft - 120 && x <= scrollLeft + viewW + 180) visibleCols.push(c);
       x += w;
     }
 
-    // Visible rows window + frozen rows
     const freezeRows = sheet.freeze?.row ?? 0;
     const visibleRows: number[] = [];
     const seenRows = new Set<number>();
     let y = HEADER_ROW_H;
-    for (let r = 0; r < GRID_MAX_ROWS; r += 1) {
+    for (let r = 0; r < rowsLimit; r += 1) {
       const h = this.rowHeight(r);
       if (h > 0 && (r < freezeRows || (y + h >= scrollTop - 80 && y <= scrollTop + viewH + 140))) {
         if (!seenRows.has(r)) {
@@ -493,7 +519,6 @@ export class GridcraftGrid {
       y += h;
     }
 
-    // Render column headers
     this.colHeadersEl.style.left = `${-scrollLeft}px`;
     this.colHeadersEl.replaceChildren();
     const sel = this.cb.getSelection();
@@ -501,17 +526,17 @@ export class GridcraftGrid {
       const cw = this.colWidth(c);
       const colLeft = this.colLeft(c);
       const hdr = document.createElement('div');
-      hdr.className = `hop-gc-col-hdr${c >= sel.startCol && c <= sel.endCol ? ' is-selected' : ''}`;
+      hdr.className = `hop-sh-col-hdr${c >= sel.startCol && c <= sel.endCol ? ' is-selected' : ''}`;
       hdr.style.left = `${colLeft}px`;
       hdr.style.width = `${cw}px`;
       hdr.textContent = this.colLetter(c);
       hdr.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement).closest('.hop-gc-col-resizer')) return;
-        this.cb.onSelect({ row: 0, col: c }, { row: Math.min(49, GRID_MAX_ROWS - 1), col: c });
+        if ((e.target as HTMLElement).closest('.hop-sh-col-resizer')) return;
+        this.cb.onSelect({ row: 0, col: c }, { row: Math.min(49, rowsLimit - 1), col: c });
       });
 
       const resizer = document.createElement('div');
-      resizer.className = 'hop-gc-col-resizer';
+      resizer.className = 'hop-sh-col-resizer';
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -536,24 +561,23 @@ export class GridcraftGrid {
       this.colHeadersEl.appendChild(hdr);
     }
 
-    // Render row headers
     this.rowHeadersEl.style.top = `${-scrollTop}px`;
     this.rowHeadersEl.replaceChildren();
     for (const r of visibleRows) {
       const rh = this.rowHeight(r);
       const rowTop = this.rowTop(r);
       const hdr = document.createElement('div');
-      hdr.className = `hop-gc-row-hdr${r >= sel.startRow && r <= sel.endRow ? ' is-selected' : ''}`;
+      hdr.className = `hop-sh-row-hdr${r >= sel.startRow && r <= sel.endRow ? ' is-selected' : ''}`;
       hdr.style.top = `${rowTop}px`;
       hdr.style.height = `${rh}px`;
       hdr.textContent = String(r + 1);
       hdr.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement).closest('.hop-gc-row-resizer')) return;
-        this.cb.onSelect({ row: r, col: 0 }, { row: r, col: Math.min(15, GRID_MAX_COLS - 1) });
+        if ((e.target as HTMLElement).closest('.hop-sh-row-resizer')) return;
+        this.cb.onSelect({ row: r, col: 0 }, { row: r, col: Math.min(15, colsLimit - 1) });
       });
 
       const resizer = document.createElement('div');
-      resizer.className = 'hop-gc-row-resizer';
+      resizer.className = 'hop-sh-row-resizer';
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -569,7 +593,6 @@ export class GridcraftGrid {
       this.rowHeadersEl.appendChild(hdr);
     }
 
-    // Render visible cells
     const frag = document.createDocumentFragment();
     const showFormulas = this.cb.getShowFormulas();
     const showGrid = sheet.showGridlines !== false;
@@ -587,15 +610,15 @@ export class GridcraftGrid {
         let cw = 0;
         let ch = 0;
         if (merge) {
-          for (let mc = merge.startCol; mc <= merge.endCol; mc += 1) cw += this.colWidth(mc);
-          for (let mr = merge.startRow; mr <= merge.endRow; mr += 1) ch += this.rowHeight(mr);
+          for (let mc = merge.startCol; mc <= Math.min(colsLimit - 1, merge.endCol); mc += 1) cw += this.colWidth(mc);
+          for (let mr = merge.startRow; mr <= Math.min(rowsLimit - 1, merge.endRow); mr += 1) ch += this.rowHeight(mr);
         } else {
           cw = this.colWidth(c);
           ch = rh;
         }
 
         const cellEl = document.createElement('div');
-        cellEl.className = `hop-gc-cell${showGrid ? '' : ' no-grid'}${isFrozenRow ? ' is-frozen' : ''}`;
+        cellEl.className = `hop-sh-cell${showGrid ? '' : ' no-grid'}${isFrozenRow ? ' is-frozen' : ''}`;
         cellEl.dataset.row = String(r);
         cellEl.dataset.col = String(c);
         cellEl.dataset.ref = formatCellRef(r, c);
@@ -636,7 +659,7 @@ export class GridcraftGrid {
 
         if (cf.dataBarPct !== undefined) {
           const bar = document.createElement('div');
-          bar.className = 'hop-gc-databar';
+          bar.className = 'hop-sh-databar';
           bar.style.width = `${cf.dataBarPct}%`;
           bar.style.backgroundColor = cf.dataBarColor ?? 'rgba(16, 124, 65, 0.22)';
           cellEl.appendChild(bar);
@@ -651,14 +674,14 @@ export class GridcraftGrid {
           cellEl.style.justifyContent = align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start';
           cellEl.style.textAlign = align;
           const span = document.createElement('span');
-          span.className = 'hop-gc-cell-text';
+          span.className = 'hop-sh-cell-text';
           span.textContent = formatted.text;
           cellEl.appendChild(span);
 
           if (data.note) {
             cellEl.title = data.note;
             const dot = document.createElement('span');
-            dot.className = 'hop-gc-note-dot';
+            dot.className = 'hop-sh-note-dot';
             cellEl.appendChild(dot);
           }
         }
@@ -666,9 +689,9 @@ export class GridcraftGrid {
         if (filter && r === filter.range.startRow && c >= filter.range.startCol && c <= filter.range.endCol) {
           const fBtn = document.createElement('button');
           fBtn.type = 'button';
-          fBtn.className = `hop-gc-filter-btn${filter.columns[c] ? ' is-filtered' : ''}`;
+          fBtn.className = `hop-sh-filter-btn${filter.columns[c] ? ' is-filtered' : ''}`;
           fBtn.textContent = '▾';
-          fBtn.title = t('hop.gridcraft.filter');
+          fBtn.title = t('hop.sheet.filter');
           fBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
           fBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -702,10 +725,14 @@ export class GridcraftGrid {
       this.renderRefHighlights(activeCell?.raw ?? '');
     }
 
-    renderChartsLayer(this.chartsLayerEl, sheet, {
-      onMutateChart: this.cb.onMutateChart,
-      onDeleteChart: this.cb.onDeleteChart,
-    });
+    if (this.cb.showCharts !== false) {
+      renderChartsLayer(this.chartsLayerEl, sheet, {
+        onMutateChart: this.cb.onMutateChart,
+        onDeleteChart: this.cb.onDeleteChart,
+      });
+    } else {
+      this.chartsLayerEl.replaceChildren();
+    }
 
     this.renderedOnce = true;
     void formatRangeRef;
@@ -713,6 +740,7 @@ export class GridcraftGrid {
   }
 
   destroy(): void {
+    window.removeEventListener('pointerup', this.handleWindowPointerUp);
     this.closeFilterPopup();
     this.scrollEl.remove();
   }
