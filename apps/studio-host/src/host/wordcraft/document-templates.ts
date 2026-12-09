@@ -1,5 +1,6 @@
 import type { DocumentInfo } from '@/upstream/core';
 import { hydrateDocxDocumentIntoWasm, type DocxWasmTarget } from '../../core/docx';
+import { HOP_APP_ACCENT } from '../../core/hop-brand-colors';
 import {
   DEFAULT_DOCX_PAGE_SETUP,
   type DocxBlock,
@@ -115,32 +116,32 @@ export function buildTemplateDocument(id: DocumentTemplateId, lang: 'ko' | 'en')
       ? [
           p('2026년 프로젝트 추진 보고서', { size: 2200, bold: true, color: '#1B365D', spacingAfter: 600 }),
           p('작성일: 2026-12-07   |   작성자: 홍길동', { size: 1050, color: '#4B5563', spacingAfter: 700 }),
-          p('1. 핵심 요약', { size: 1600, bold: true, color: '#2B579A' }),
+          p('1. 핵심 요약', { size: 1600, bold: true, color: HOP_APP_ACCENT.document }),
           p('본 보고서는 4분기 주요 성과, 일정 진행 현황 및 다음 마일스톤 실행 계획을 정리한 문서입니다.'),
-          p('2. 마일스톤 현황', { size: 1600, bold: true, color: '#2B579A' }),
+          p('2. 마일스톤 현황', { size: 1600, bold: true, color: HOP_APP_ACCENT.document }),
           table([
             ['단계', '담당', '완료 예정', '상태'],
             ['요구사항 확정', '기획팀', '12월 10일', '완료'],
             ['핵심 모듈 개발', '개발팀', '12월 20일', '진행 중'],
             ['품질 검증 및 배포', 'QA팀', '12월 28일', '대기'],
           ]),
-          p('3. 향후 실행 과제', { size: 1600, bold: true, color: '#2B579A' }),
+          p('3. 향후 실행 과제', { size: 1600, bold: true, color: HOP_APP_ACCENT.document }),
           p('• 주간 단위 리스크 점검 회의 진행'),
           p('• 사용자 피드백 기반 성능 개선 2차 반영'),
         ]
       : [
           p('Quarterly Project Report', { size: 2200, bold: true, color: '#1B365D', spacingAfter: 600 }),
           p('Date: 2026-12-07   |   Author: Project Lead', { size: 1050, color: '#4B5563', spacingAfter: 700 }),
-          p('1. Executive Summary', { size: 1600, bold: true, color: '#2B579A' }),
+          p('1. Executive Summary', { size: 1600, bold: true, color: HOP_APP_ACCENT.document }),
           p('This report summarizes key milestones delivered in Q4, current risks, and next-step deliverables.'),
-          p('2. Milestone Tracker', { size: 1600, bold: true, color: '#2B579A' }),
+          p('2. Milestone Tracker', { size: 1600, bold: true, color: HOP_APP_ACCENT.document }),
           table([
             ['Phase', 'Owner', 'Target Date', 'Status'],
             ['Specification Sign-off', 'Product', 'Dec 10', 'Done'],
             ['Core Implementation', 'Engineering', 'Dec 20', 'In Progress'],
             ['QA & Release', 'QA', 'Dec 28', 'Planned'],
           ]),
-          p('3. Next Steps', { size: 1600, bold: true, color: '#2B579A' }),
+          p('3. Next Steps', { size: 1600, bold: true, color: HOP_APP_ACCENT.document }),
           p('• Run weekly risk review with engineering leads'),
           p('• Ship performance polish pass prior to general release'),
         ];
@@ -203,10 +204,10 @@ export function buildTemplateDocument(id: DocumentTemplateId, lang: 'ko' | 'en')
       ? [
           p('주간 제품 개발 회의록', { size: 2000, bold: true, color: '#1B365D', spacingAfter: 500 }),
           p('일시: 2026-12-07 10:00   |   참석자: 기획, 개발, 디자인, QA', { size: 1050, color: '#4B5563', spacingAfter: 600 }),
-          p('1. 주요 논의 안건', { size: 1550, bold: true, color: '#2B579A' }),
+          p('1. 주요 논의 안건', { size: 1550, bold: true, color: HOP_APP_ACCENT.document }),
           p('• 모바일 플로팅 툴바 및 다크 페이지 가독성 점검'),
           p('• HWP/DOCX/Markdown 간 문서 변환 품질 확인'),
-          p('2. 실행 항목 (Action Items)', { size: 1550, bold: true, color: '#2B579A' }),
+          p('2. 실행 항목 (Action Items)', { size: 1550, bold: true, color: HOP_APP_ACCENT.document }),
           table([
             ['할 일', '담당자', '마감일'],
             ['명령 검색(Tell Me) 동의어 보강', '프론트엔드', '12월 9일'],
@@ -216,10 +217,10 @@ export function buildTemplateDocument(id: DocumentTemplateId, lang: 'ko' | 'en')
       : [
           p('Weekly Product Sync Notes', { size: 2000, bold: true, color: '#1B365D', spacingAfter: 500 }),
           p('Date: 2026-12-07 10:00   |   Attendees: Product, Eng, Design, QA', { size: 1050, color: '#4B5563', spacingAfter: 600 }),
-          p('1. Agenda & Discussion', { size: 1550, bold: true, color: '#2B579A' }),
+          p('1. Agenda & Discussion', { size: 1550, bold: true, color: HOP_APP_ACCENT.document }),
           p('• Review mobile quick-format pill placement and Dark Page contrast'),
           p('• Verify HWP/DOCX/Markdown round-trip fidelity'),
-          p('2. Action Items', { size: 1550, bold: true, color: '#2B579A' }),
+          p('2. Action Items', { size: 1550, bold: true, color: HOP_APP_ACCENT.document }),
           table([
             ['Task', 'Owner', 'Due Date'],
             ['Expand Tell Me bilingual synonyms', 'Frontend', 'Dec 9'],

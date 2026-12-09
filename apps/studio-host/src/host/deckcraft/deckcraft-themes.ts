@@ -1,9 +1,10 @@
 import type { CommandDef } from '@/upstream/commands';
 import type { CharProperties, EventBus } from '@/upstream/core';
 import { MODAL_DIALOG_CLOSED_EVENT, showToast } from '@/upstream/ui';
+import { sharedThemePalette } from '../../presentation/model/theme-registry';
 import { getLocale, t } from '../../hop-i18n';
 
-export interface DeckcraftTheme {
+export interface DesignTheme {
   id: string;
   nameKo: string;
   nameEn: string;
@@ -15,18 +16,9 @@ export interface DeckcraftTheme {
   surfaceTint: string;
 }
 
-export const DECKCRAFT_THEMES: readonly DeckcraftTheme[] = [
-  {
-    id: 'deckcraft-classic',
-    nameKo: '데크크래프트 클래식',
-    nameEn: 'DeckCraft Classic',
-    headingFont: '맑은 고딕',
-    bodyFont: '맑은 고딕',
-    accent: '#2B579A',
-    accent2: '#4472C4',
-    textColor: '#1E293B',
-    surfaceTint: '#FFFFFF',
-  },
+export const DESIGN_THEMES: readonly DesignTheme[] = [
+  // same name as the slide theme -> the same palette (one registry, cq-16)
+  { id: 'hop-classic', ...sharedThemePalette('clean') },
   {
     id: 'northern-lights',
     nameKo: '노던 라이츠',
@@ -49,24 +41,14 @@ export const DECKCRAFT_THEMES: readonly DeckcraftTheme[] = [
     textColor: '#1C1917',
     surfaceTint: '#FFFBF5',
   },
-  {
-    id: 'executive-navy',
-    nameKo: '이그제큐티브 네이비',
-    nameEn: 'Executive Navy',
-    headingFont: 'Calibri',
-    bodyFont: '맑은 고딕',
-    accent: '#1B365D',
-    accent2: '#3B82F6',
-    textColor: '#111827',
-    surfaceTint: '#F8FAFC',
-  },
+  { id: 'executive-navy', ...sharedThemePalette('executive') },
   {
     id: 'forest-slate',
     nameKo: '포레스트 슬레이트',
     nameEn: 'Forest Slate',
     headingFont: '돋움',
     bodyFont: '맑은 고딕',
-    accent: '#107C41',
+    accent: '#166534',
     accent2: '#059669',
     textColor: '#14261C',
     surfaceTint: '#F5FAF7',
@@ -106,18 +88,18 @@ export const DECKCRAFT_THEMES: readonly DeckcraftTheme[] = [
   },
 ];
 
-export const OPEN_DECKCRAFT_THEMES_EVENT = 'hop-open-deckcraft-themes';
+export const OPEN_DESIGN_THEMES_EVENT = 'hop-open-design-themes';
 
 export const designThemesCommand: CommandDef = {
   id: 'design:themes',
   label: t('hop.deck.themesTitle'),
   canExecute: (ctx) => ctx.hasDocument,
   execute(services) {
-    services.eventBus.emit(OPEN_DECKCRAFT_THEMES_EVENT);
+    services.eventBus.emit(OPEN_DESIGN_THEMES_EVENT);
   },
 };
 
-export interface DeckcraftThemesOptions {
+export interface DesignThemesOptions {
   eventBus: EventBus;
   wasm: {
     findOrCreateFontId?: (family: string) => number;
@@ -125,7 +107,7 @@ export interface DeckcraftThemesOptions {
   studioRoot?: HTMLElement | null;
 }
 
-export interface DeckcraftThemesController {
+export interface DesignThemesController {
   open(): void;
   close(): void;
   applyTheme(themeId: string): void;
@@ -134,7 +116,7 @@ export interface DeckcraftThemesController {
   destroy(): void;
 }
 
-export function mountDeckcraftThemes(options: DeckcraftThemesOptions): DeckcraftThemesController {
+export function mountDesignThemes(options: DesignThemesOptions): DesignThemesController {
   const studioRoot = options.studioRoot ?? (typeof document !== 'undefined' ? document.getElementById('studio-root') : null);
   let backdropEl: HTMLDivElement | null = null;
   let activeThemeId: string | null = null;
@@ -153,7 +135,7 @@ export function mountDeckcraftThemes(options: DeckcraftThemesOptions): Deckcraft
   };
 
   const applyTheme = (themeId: string) => {
-    const theme = DECKCRAFT_THEMES.find((item) => item.id === themeId);
+    const theme = DESIGN_THEMES.find((item) => item.id === themeId);
     if (!theme) return;
     activeThemeId = theme.id;
     if (studioRoot) {
@@ -225,7 +207,7 @@ export function mountDeckcraftThemes(options: DeckcraftThemesOptions): Deckcraft
     const grid = document.createElement('div');
     grid.className = 'hop-theme-grid';
     const isEn = getLocale() === 'en';
-    for (const theme of DECKCRAFT_THEMES) {
+    for (const theme of DESIGN_THEMES) {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `hop-theme-card${activeThemeId === theme.id ? ' is-selected' : ''}`;
@@ -287,7 +269,7 @@ export function mountDeckcraftThemes(options: DeckcraftThemesOptions): Deckcraft
     document.addEventListener('keydown', onDocKey);
   };
 
-  const unsub = options.eventBus.on(OPEN_DECKCRAFT_THEMES_EVENT, () => open()) as unknown as (() => void) | undefined;
+  const unsub = options.eventBus.on(OPEN_DESIGN_THEMES_EVENT, () => open()) as unknown as (() => void) | undefined;
 
   return {
     open,

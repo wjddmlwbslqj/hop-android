@@ -4,7 +4,7 @@ import type { DocxWasmTarget } from '../../core/docx';
 import { createBlankDocument, loadRhwp } from '../../test-support/real-rhwp';
 import { DOCUMENT_TEMPLATES, createDocumentFromTemplate } from './document-templates';
 
-describe('WordCraft document templates', () => {
+describe('document templates', () => {
   beforeAll(async () => {
     await loadRhwp();
   });

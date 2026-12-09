@@ -1,0 +1,53 @@
+/* Sheet statistics popup, read-aloud bar and row highlight of the HOP Sheets workspace.
+   The popup and the bar reuse the slide shell (`hop-sl-dialog`, `hop-sst-*`, `hop-ssp-*`: see slide-insights.css) and
+   only swap its accent for the sheet accent. Prefixes: hop-shst (statistics), hop-shsp (speech bar). */
+
+.hop-shst-dialog,
+.hop-shsp-bar {
+  --sl-accent: var(--sh-accent-solid, var(--hop-sheet-accent-solid));
+}
+
+/* ---- statistics popup ---- */
+.hop-shst-sheets tr.is-active th,
+.hop-shst-sheets tr.is-active td { background: rgba(100, 116, 139, 0.12); background: color-mix(in srgb, var(--sl-accent) 12%, transparent); }
+.hop-shst-sheets .hop-shst-sheet-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- the selection summary in the status bar opens the popup ---- */
+.hop-sh-status-agg.is-clickable { cursor: pointer; border-radius: 4px; padding: 1px 4px; margin: -1px -4px; }
+.hop-sh-status-agg.is-clickable:hover { background: rgba(255, 255, 255, 0.18); }
+.hop-sh-status-agg.is-clickable:focus-visible { outline: 2px solid #ffffff; outline-offset: 1px; }
+
+/* ---- read-aloud bar: in flow above the sheet tabs, never over the grid ---- */
+.hop-shsp-bar { border-top: 1px solid var(--ui-border, #e2e8f0); }
+.hop-sh-ribbon [data-sh-action="read-aloud"].is-active {
+  background: var(--sh-accent-solid, var(--hop-sheet-accent-solid));
+  border-color: var(--sh-accent-solid, var(--hop-sheet-accent-solid));
+  color: #ffffff;
+}
+
+/* ---- the row being read: an inset ring + a veil survive cell fills, the find ring and the frozen-row shadow ---- */
+.hop-sh-cell.is-speaking {
+  box-shadow: inset 0 0 0 3px #2563eb;
+  background-image: linear-gradient(rgba(37, 99, 235, 0.16), rgba(37, 99, 235, 0.16));
+}
+.hop-sh-cell.is-speaking.is-frozen {
+  box-shadow: inset 0 0 0 3px #2563eb, 0 1px 0 var(--ui-border-strong, #cbd5e1);
+}
+.hop-sh-workspace[data-view-dark="true"] .hop-sh-cell.is-speaking {
+  box-shadow: inset 0 0 0 3px #60a5fa;
+  background-image: linear-gradient(rgba(96, 165, 250, 0.26), rgba(96, 165, 250, 0.26));
+}
+.hop-sh-workspace[data-view-dark="true"] .hop-sh-cell.is-speaking.is-frozen {
+  box-shadow: inset 0 0 0 3px #60a5fa, 0 1px 0 var(--ui-border-strong, #cbd5e1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hop-sh-cell.is-speaking { transition: box-shadow 0.15s ease; }
+}
+
+/* ---- phones: the stats button keeps its icon only, the bar wraps (see slide-insights.css for the shared rules) ---- */
+@media (max-width: 760px) {
+  .hop-sh-status-stats { min-width: 36px; min-height: 28px; }
+  .hop-sh-status-stats-label { display: none; }
+  .hop-shsp-bar { padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
+}

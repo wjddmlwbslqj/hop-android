@@ -1,0 +1,93 @@
+/*
+ * Slide workspace on phones, landscape phones and crowded desktops: the slide being edited keeps a usable share of the
+ * height. Budget (portrait 390x844): app bar 107 + one-row ribbon ~90 + filmstrip ~95 + notes ~53 + status 45 + pill
+ * reserve 74 leaves the canvas ~380 px; landscape (844x390) drops the status bar and folds the ribbon into one row.
+ * Measured by the f6 Playwright regression (canvas, outline list, inspector, side sheet grid).
+ */
+
+/* A stage larger than its viewport scrolls from its top-left corner (centred flex overflow cannot be scrolled to). */
+.hop-sl-canvas-viewport { align-items: flex-start; justify-content: flex-start; }
+.hop-sl-canvas-viewport > .hop-sl-stage-frame { margin: auto; }
+
+/* Desktop: the find options stay one row (they wrapped to 117 px next to the outline and the side sheet). */
+.hop-sl-center .hop-sf-opts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.hop-sl-center .hop-sf-opts > * { flex: 0 0 auto; }
+
+/* Outline and side sheet both open below 1400 px: the outline already lists every slide, the filmstrip gives way. */
+@media (max-width: 1399px) and (min-width: 761px) {
+  .hop-sl-main.has-outline[data-side-sheet-open="true"] > .hop-sl-filmstrip { display: none; }
+  .hop-sl-main.has-outline[data-side-sheet-open="true"] .hop-sl-center { min-width: 300px; }
+}
+
+/* Phones and touch tablets: the ribbon is ONE horizontally scrolling row instead of a 258 px wrapped block. */
+@media (max-width: 760px), (pointer: coarse) {
+  .hop-sl-ribbon-body {
+    flex-wrap: nowrap;
+    overscroll-behavior-x: contain;
+    scroll-padding: 0 10px;
+  }
+  .hop-sl-ribbon-body > .hop-sl-panel,
+  .hop-sl-ribbon-body .hop-sl-group { flex-wrap: nowrap; flex: 0 0 auto; }
+  .hop-sl-ribbon-body .hop-sl-panel > *,
+  .hop-sl-ribbon-body .hop-sl-group > * { flex: 0 0 auto; }
+  .hop-sl-btn,
+  .hop-sl-select,
+  .hop-sl-theme-chip,
+  .hop-sl-tab,
+  .hop-sl-pill { min-height: 40px; }
+  .hop-sl-color { width: 40px; height: 40px; }
+  .hop-sl-canvas-viewport { min-height: 120px; padding: 8px; }
+}
+
+@media (max-width: 760px) {
+  .hop-sl-ribbon-body { padding: 4px 8px; }
+  /* compact filmstrip: the thumbnail is the label, the caption row gives way */
+  .hop-sl-filmstrip { padding: 4px 6px; gap: 6px; }
+  .hop-sl-film-add { padding: 4px 8px; }
+  .hop-sl-thumb-card { padding: 3px; }
+  .hop-sl-thumb-card .hop-sl-thumb-meta { display: none; }
+  .hop-sl-notes-bar { padding: 4px 8px; }
+
+  /* Inspector: in-flow sheet under the canvas, capped so the canvas keeps the larger share */
+  .hop-sl-main > .hop-sl-inspector { flex: 0 1 auto; max-height: min(38%, 260px); min-height: 0; }
+
+  /* Outline: shares the column with the canvas (list keeps >= 96 px); the Script tab edits notes, so the notes bar
+     and the key hint step aside. */
+  .hop-sl-main.has-outline > .hop-so-panel { flex: 1 1 55%; height: auto; min-height: 0; }
+  .hop-sl-main.has-outline > .hop-sl-center { flex: 1 1 45%; min-height: 130px; }
+  .hop-sl-main.has-outline .hop-sl-notes-bar,
+  .hop-sl-main.has-outline .hop-so-hint { display: none; }
+  .hop-so-head { padding: 4px 8px; }
+  .hop-so-toolbar { padding: 4px 8px; }
+  .hop-so-listwrap { min-height: 96px; }
+}
+
+/* Inspector open on a phone: the filmstrip and notes give way (progressive: without :has() the cap above applies). */
+@supports selector(:has(*)) {
+  @media (max-width: 760px) {
+    .hop-sl-main:has(> .hop-sl-inspector:not([hidden])) > .hop-sl-filmstrip,
+    .hop-sl-main:has(> .hop-sl-inspector:not([hidden])) .hop-sl-notes-bar { display: none; }
+    .hop-sl-main:has(> .hop-sl-inspector:not([hidden])) > .hop-sl-inspector { max-height: 45%; }
+  }
+}
+
+/* Short touch screens: the status bar (file name, zoom) gives its row to the canvas. */
+@media (pointer: coarse) and (max-height: 700px) {
+  .hop-sl-statusbar { display: none; }
+}
+
+/* Landscape phones: tabs and commands share one row, the notes bar is a single line. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .hop-sl-ribbon { display: flex; align-items: stretch; }
+  .hop-sl-tabstrip { flex: 0 1 auto; max-width: 46%; padding: 2px 6px; border-bottom: 0; border-right: 1px solid var(--ui-border, #e2e8f0); }
+  .hop-sl-ribbon-body { flex: 1 1 0; min-width: 0; padding: 2px 8px; }
+  .hop-sl-notes-bar { padding: 2px 8px; }
+  .hop-sl-notes-lbl { display: none; }
+  .hop-sl-notes-input { height: 40px; min-height: 40px; }
+  .hop-sl-filmstrip { width: 148px; flex-basis: 148px; padding: 4px; }
+  .hop-sl-main > .hop-sl-inspector { max-height: none; }
+  .hop-sl-main.has-outline > .hop-sl-filmstrip,
+  .hop-sl-main.has-outline .hop-sl-notes-bar,
+  .hop-so-hint { display: none; }
+  .hop-so-listwrap { min-height: 96px; }
+}

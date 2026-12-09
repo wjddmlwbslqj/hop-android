@@ -1,4 +1,5 @@
 import { createSlideFromLayout, createTextElement, type PresentationDeck, type Slide, type TextParagraph } from '../model/slide-model';
+import { t } from '../../hop-i18n';
 import { getSlideTheme } from '../model/themes';
 
 const OLE2_SIG = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
@@ -276,7 +277,7 @@ export function readLegacyPptBytes(bytes: Uint8Array, fileName = 'presentation.p
   const theme = getSlideTheme('clean');
   const slides: Slide[] = nonEmptyGroups.length > 0
     ? nonEmptyGroups.map((texts, idx) => {
-        const title = texts[0].split('\n')[0] || `슬라이드 ${idx + 1}`;
+        const title = texts[0].split('\n')[0] || t('hop.brandingLeaks.importedSlideTitle', { n: idx + 1 });
         const bodyLines = texts.slice(1).flatMap((chunk) => chunk.split('\n').filter(Boolean));
         const bodyParagraphs: TextParagraph[] = bodyLines.map((line) => ({
           align: 'left',
@@ -286,14 +287,14 @@ export function readLegacyPptBytes(bytes: Uint8Array, fileName = 'presentation.p
         }));
         const elements = [
           createTextElement({
-            x: 64, y: 40, w: 832, h: 64, zIndex: 1, name: '제목',
+            x: 64, y: 40, w: 832, h: 64, zIndex: 1, name: t('hop.brandingLeaks.importedTitle'),
             paragraphs: [{ align: 'left', bullet: 'none', runs: [{ text: title, fontSize: 28, fontFamily: '맑은 고딕', bold: true, color: theme.titleColor }] }],
           }),
         ];
         if (bodyParagraphs.length > 0) {
           elements.push(
             createTextElement({
-              x: 64, y: 124, w: 832, h: 360, zIndex: 2, name: '본문',
+              x: 64, y: 124, w: 832, h: 360, zIndex: 2, name: t('hop.brandingLeaks.importedBody'),
               paragraphs: bodyParagraphs,
             }),
           );

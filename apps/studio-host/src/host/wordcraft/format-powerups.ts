@@ -1,7 +1,10 @@
 import type { CommandDef, CommandServices } from '@/upstream/commands';
 import type { CharProperties, DocumentPosition } from '@/upstream/core';
 import { showToast } from '@/upstream/ui';
+import { codePointLength } from '../../core/text-units';
 import { t } from '../../hop-i18n';
+import { clearFormattingPayload, type ClearFormatWasm } from './clear-format-payload';
+import { stylePresetCommands } from './style-presets';
 
 export const WORD_FONT_SIZE_LADDER = [
   8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72,
@@ -171,7 +174,7 @@ function applyChangeCase(services: CommandServices): void {
             transformed,
           );
         }
-        return { ...start, charOffset: start.charOffset + transformed.length };
+        return { ...start, charOffset: start.charOffset + codePointLength(transformed) };
       }
 
       const selected = opWasm.getTextRange(start.sectionIndex, start.paragraphIndex, start.charOffset, len);
@@ -180,7 +183,7 @@ function applyChangeCase(services: CommandServices): void {
         opWasm.deleteText(start.sectionIndex, start.paragraphIndex, start.charOffset, len);
         opWasm.insertText(start.sectionIndex, start.paragraphIndex, start.charOffset, transformed);
       }
-      return { ...start, charOffset: start.charOffset + transformed.length };
+      return { ...start, charOffset: start.charOffset + codePointLength(transformed) };
     },
     meta: { actionId: 'format:change-case', domain: 'format', refresh: 'full', dirtyScope: 'document' },
   });
@@ -192,20 +195,8 @@ export const formatPowerupCommands: CommandDef[] = [
     label: t('hop.format.clearFormatting'),
     canExecute: (ctx) => ctx.hasDocument && ctx.isEditable,
     execute(services) {
-      const wasm = services.wasm as { findOrCreateFontId?(name: string): number };
-      const payload: Partial<CharProperties> = {
-        fontSize: 1100,
-        bold: false,
-        italic: false,
-        underline: false,
-        strikethrough: false,
-        superscript: false,
-        subscript: false,
-        textColor: '#000000',
-        shadeColor: 'none',
-      };
-      const fontId = wasm.findOrCreateFontId?.('맑은 고딕');
-      if (typeof fontId === 'number' && fontId >= 0) payload.fontId = fontId;
+      // doc-06: reset to the document's own default style, not to Word's Malgun Gothic 11 pt
+      const payload = clearFormattingPayload(services.wasm as ClearFormatWasm);
       services.eventBus.emit('format-char', payload as CharProperties);
     },
   },
@@ -234,4 +225,6 @@ export const formatPowerupCommands: CommandDef[] = [
       stepCurrentFontSize(services, -1);
     },
   },
+  // Quick heading styles and page margin presets (shared with the Word ribbon).
+  ...stylePresetCommands,
 ];

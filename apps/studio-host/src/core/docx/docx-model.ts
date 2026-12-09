@@ -51,6 +51,8 @@ export interface DocxParagraph {
   kind: 'paragraph';
   style: DocxParagraphStyle;
   runs: DocxRun[];
+  /** the run look the paragraph style gives text typed into it (used for an empty paragraph) */
+  baseRun?: DocxRunStyle;
 }
 
 export interface DocxTableCell {
@@ -88,6 +90,8 @@ export interface DocxPageSetup {
 export interface DocxDocument {
   pageSetup: DocxPageSetup;
   blocks: DocxBlock[];
+  /** the document's own default run / paragraph look (`w:docDefaults` over the built-in Normal) */
+  defaults?: DocxStylePreset;
 }
 
 export interface DocxStylePreset {

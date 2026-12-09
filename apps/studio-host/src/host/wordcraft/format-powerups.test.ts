@@ -6,7 +6,7 @@ import {
   stepFontSizePt,
 } from './format-powerups';
 
-describe('WordCraft Formatting Power-Ups', () => {
+describe('format power-ups', () => {
   it('steps through Word 17-step font size ladder cleanly', () => {
     expect(stepFontSizePt(11, 1)).toBe(12);
     expect(stepFontSizePt(10.5, 1)).toBe(11);

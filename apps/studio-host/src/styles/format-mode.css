@@ -1,5 +1,5 @@
-/* Format-switched editor chrome: Hancom (HWP/HWPX) classic toolbars vs
-   Microsoft Word (DOCX) tabbed ribbon. Toggled via #studio-root[data-ui-mode]. */
+/* Format-switched editor chrome: Hangul (HWP/HWPX) classic toolbars vs
+   the word-processor (DOCX) tabbed ribbon. Toggled via #studio-root[data-ui-mode]. */
 
 #hop-word-ribbon {
   display: none;
@@ -10,8 +10,11 @@
   color: var(--ui-text);
   font-family: var(--font-family-ui);
   font-size: var(--font-size-sm);
-  --hop-word-accent: #185abd;
-  --hop-word-accent-soft: color-mix(in srgb, var(--hop-word-accent) 12%, transparent);
+  --hop-doc-ribbon-accent: var(--hop-doc-accent);
+  --hop-doc-ribbon-accent-soft: rgba(100, 116, 139, 0.14);
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  #hop-word-ribbon { --hop-doc-ribbon-accent-soft: color-mix(in srgb, var(--hop-doc-ribbon-accent) 12%, transparent); }
 }
 
 #studio-root[data-ui-mode="word"] #icon-toolbar,
@@ -67,13 +70,13 @@
 
 .hop-wr-tab:hover {
   color: var(--ui-text);
-  background: var(--hop-word-accent-soft);
+  background: var(--hop-doc-ribbon-accent-soft);
 }
 
 .hop-wr-tab.is-active {
-  color: var(--hop-word-accent);
+  color: var(--hop-doc-ribbon-accent);
   font-weight: 700;
-  border-bottom-color: var(--hop-word-accent);
+  border-bottom-color: var(--hop-doc-ribbon-accent);
   background: var(--ui-surface, var(--ui-bg));
 }
 
@@ -100,8 +103,8 @@
 }
 
 .hop-wr-pill.is-primary {
-  background: var(--hop-word-accent);
-  border-color: var(--hop-word-accent);
+  background: var(--hop-doc-accent-solid);
+  border-color: var(--hop-doc-accent-solid);
   color: #ffffff;
 }
 
@@ -159,13 +162,13 @@
 
 .hop-wr-btn:hover,
 .hop-wr-style-chip:hover {
-  background: var(--hop-word-accent-soft);
+  background: var(--hop-doc-ribbon-accent-soft);
 }
 
 .hop-wr-btn.is-active {
-  background: var(--hop-word-accent-soft);
-  border-color: var(--hop-word-accent);
-  color: var(--hop-word-accent);
+  background: var(--hop-doc-ribbon-accent-soft);
+  border-color: var(--hop-doc-ribbon-accent);
+  color: var(--hop-doc-ribbon-accent);
 }
 
 .hop-wr-btn.is-bold {
@@ -234,15 +237,15 @@
   line-height: 1;
   padding: 2px 6px;
   border-radius: 4px;
-  background: color-mix(in srgb, #0f766e 14%, transparent);
+  background: rgba(100, 116, 139, 0.14); background: color-mix(in srgb, #0f766e 14%, transparent);
   color: #0f766e;
   flex: 0 0 auto;
 }
 
 .hop-format-badge[data-format="docx"],
 .hop-doc-tab-badge[data-format="docx"] {
-  background: color-mix(in srgb, #185abd 16%, transparent);
-  color: #185abd;
+  background: rgba(100, 116, 139, 0.16); background: color-mix(in srgb, var(--hop-doc-ribbon-accent) 16%, transparent);
+  color: var(--hop-doc-ribbon-accent);
 }
 
 @media (max-width: 767px) {

@@ -1,0 +1,40 @@
+/*
+ * Print container of a sheet print job (`#hop-print-root`, built by ui/print-job.ts, content from
+ * spreadsheet/print). `ui/print-job.ts` injects the `@page` rule and hides every other element while
+ * printing; these rules only style what is inside the container. Colors are fixed (black on white) so
+ * the app's dark theme never reaches the paper, and backgrounds print as authored.
+ */
+#hop-print-root .hop-print-sheet,
+#hop-print-root .hop-print-charts {
+  color: #111827;
+  background: #ffffff;
+  font-family: inherit;
+  line-height: 1.3;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+#hop-print-root .hop-print-sheet table {
+  /* The sheet's own gridlines and fills are inline; the table never adds its own. */
+  border-spacing: 0;
+}
+
+#hop-print-root .hop-print-sheet h1 {
+  color: #111827;
+}
+
+#hop-print-root .hop-print-charts {
+  margin-top: 6mm;
+}
+
+#hop-print-root .hop-print-chart {
+  margin: 0 0 6mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+#hop-print-root .hop-print-chart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

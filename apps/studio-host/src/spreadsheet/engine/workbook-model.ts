@@ -1,5 +1,5 @@
 import type { RangeCoord } from './cell-ref';
-import { normalizeRange, shiftFormulaRefs } from './cell-ref';
+import { normalizeRange } from './cell-ref';
 
 export type CellErrorCode =
   | '#DIV/0!'
@@ -57,15 +57,42 @@ export interface CellData {
 
 export type ChartType = 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
 
+/**
+ * Explicit series definition of a persisted chart: the cell formulas exactly as stored in the file
+ * (`Sheet1!$B$2:$B$6`) plus the cached literal data. Only present on charts whose series cannot be
+ * derived from `ChartSpec.dataRange` (see `engine/chart-source.ts`), e.g. charts imported from `.xlsx`
+ * files that reference other sheets or non-adjacent columns.
+ */
+export interface ChartSeriesSource {
+  name?: string;
+  nameRef?: string;
+  catRef?: string;
+  valRef?: string;
+  /** Cached/literal category labels (index-aligned with `values`). */
+  categories?: string[];
+  categoriesNumeric?: boolean;
+  /** Cached/literal values; `null` = blank point. */
+  values?: Array<number | null>;
+  color?: string;
+}
+
 export interface ChartSpec {
   id: string;
   type: ChartType;
   title: string;
+  /** Source range on the chart's own sheet (`A2:E6`). Series are derived from it (`engine/chart-source.ts`). */
   dataRange: string;
+  /** Position/size in grid pixels (grid origin = top-left of the row/column headers). Persisted as a cell anchor in `.xlsx`. */
   x: number;
   y: number;
   width: number;
   height: number;
+  /** Legend visibility; `undefined` = shown (sheet default). */
+  showLegend?: boolean;
+  /** Per-series colours (`#RRGGBB`) overriding the default palette; index = series index. */
+  colors?: string[];
+  /** Explicit series (imported charts that do not follow the `dataRange` layout). Wins over `dataRange`. */
+  series?: ChartSeriesSource[];
 }
 
 export type ConditionalRule =
@@ -99,6 +126,32 @@ export type ConditionalRule =
       color: string;
     };
 
+/**
+ * One `<dataValidation>` of a worksheet, as stored in the file: its attributes (`sqref`, `type`, `operator`,
+ * messages ...) and its formulas. HOP does not enforce it while typing; it is kept so that a foreign `.xlsx`
+ * round-trips with the rules intact.
+ */
+export interface SheetValidation {
+  attrs: Record<string, string>;
+  formula1?: string;
+  formula2?: string;
+}
+
+/** A defined name (named range, print area ...). `sheetId` is the `Worksheet.id` of a sheet-scoped name. */
+export interface DefinedName {
+  name: string;
+  ref: string;
+  sheetId?: string;
+  hidden?: boolean;
+}
+
+/** What HOP knows about the file a workbook was opened from (set by the `.xlsx` reader only). */
+export interface WorkbookSourceInfo {
+  fileName: string;
+  /** Content of the file that HOP cannot keep, grouped by kind (`io/xlsx-features.ts`). Empty = lossless. */
+  dropped: Array<{ kind: string; count: number }>;
+}
+
 export interface FilterState {
   range: RangeCoord;
   /** Column index -> allowed display strings. Absence means all values allowed. */
@@ -120,6 +173,8 @@ export interface Worksheet {
   freeze?: FreezePane;
   charts: ChartSpec[];
   conditionalRules: ConditionalRule[];
+  /** Data validation rules kept for the round trip (not enforced by the grid). */
+  validations?: SheetValidation[];
   filter?: FilterState;
   showGridlines: boolean;
 }
@@ -128,12 +183,16 @@ export interface Workbook {
   title: string;
   sheets: Worksheet[];
   activeSheetIndex: number;
+  /** Defined names of a foreign `.xlsx`, written back unchanged so formulas that use them keep working in Excel. */
+  definedNames?: DefinedName[];
+  /** Set when the workbook was opened from a `.xlsx` file. */
+  source?: WorkbookSourceInfo;
 }
 
 export const DEFAULT_COL_WIDTH = 96;
 export const DEFAULT_ROW_HEIGHT = 26;
-export const GRID_MAX_ROWS = 500;
-export const GRID_MAX_COLS = 52;
+/** The caps live in one module; re-exported here so existing imports keep working. */
+export { GRID_MAX_COLS, GRID_MAX_ROWS } from './size-caps';
 
 export function cellKey(row: number, col: number): string {
   return `${row}:${col}`;
@@ -268,74 +327,6 @@ export function unmergeRange(sheet: Worksheet, range: RangeCoord): boolean {
     (m) => m.endRow < norm.startRow || m.startRow > norm.endRow || m.endCol < norm.startCol || m.startCol > norm.endCol,
   );
   return sheet.merges.length !== before;
-}
-
-export function insertRows(sheet: Worksheet, atRow: number, count = 1): void {
-  const nextCells: Record<string, CellData> = {};
-  for (const [k, cell] of Object.entries(sheet.cells)) {
-    const pos = parseCellKey(k);
-    if (!pos) continue;
-    const targetRow = pos.row >= atRow ? pos.row + count : pos.row;
-    const updatedCell = cell.raw.startsWith('=')
-      ? { ...cell, raw: shiftFormulaRefs(cell.raw, 0, 0) }
-      : cell;
-    nextCells[cellKey(targetRow, pos.col)] = updatedCell;
-  }
-  sheet.cells = nextCells;
-  sheet.merges = sheet.merges.map((m) => ({
-    ...m,
-    startRow: m.startRow >= atRow ? m.startRow + count : m.startRow,
-    endRow: m.endRow >= atRow ? m.endRow + count : m.endRow,
-  }));
-  if (sheet.freeze && sheet.freeze.row >= atRow) sheet.freeze.row += count;
-}
-
-export function deleteRows(sheet: Worksheet, atRow: number, count = 1): void {
-  const nextCells: Record<string, CellData> = {};
-  for (const [k, cell] of Object.entries(sheet.cells)) {
-    const pos = parseCellKey(k);
-    if (!pos) continue;
-    if (pos.row >= atRow && pos.row < atRow + count) continue;
-    const targetRow = pos.row >= atRow + count ? pos.row - count : pos.row;
-    nextCells[cellKey(targetRow, pos.col)] = cell;
-  }
-  sheet.cells = nextCells;
-  sheet.merges = sheet.merges
-    .filter((m) => !(m.startRow >= atRow && m.endRow < atRow + count))
-    .map((m) => ({
-      ...m,
-      startRow: m.startRow >= atRow + count ? m.startRow - count : m.startRow,
-      endRow: m.endRow >= atRow + count ? m.endRow - count : Math.min(m.endRow, atRow - 1),
-    }))
-    .filter((m) => m.endRow >= m.startRow && (m.endRow > m.startRow || m.endCol > m.startCol));
-}
-
-export function insertCols(sheet: Worksheet, atCol: number, count = 1): void {
-  const nextCells: Record<string, CellData> = {};
-  for (const [k, cell] of Object.entries(sheet.cells)) {
-    const pos = parseCellKey(k);
-    if (!pos) continue;
-    const targetCol = pos.col >= atCol ? pos.col + count : pos.col;
-    nextCells[cellKey(pos.row, targetCol)] = cell;
-  }
-  sheet.cells = nextCells;
-  sheet.merges = sheet.merges.map((m) => ({
-    ...m,
-    startCol: m.startCol >= atCol ? m.startCol + count : m.startCol,
-    endCol: m.endCol >= atCol ? m.endCol + count : m.endCol,
-  }));
-}
-
-export function deleteCols(sheet: Worksheet, atCol: number, count = 1): void {
-  const nextCells: Record<string, CellData> = {};
-  for (const [k, cell] of Object.entries(sheet.cells)) {
-    const pos = parseCellKey(k);
-    if (!pos) continue;
-    if (pos.col >= atCol && pos.col < atCol + count) continue;
-    const targetCol = pos.col >= atCol + count ? pos.col - count : pos.col;
-    nextCells[cellKey(pos.row, targetCol)] = cell;
-  }
-  sheet.cells = nextCells;
 }
 
 export function addSheet(wb: Workbook, requestedName?: string): Worksheet {

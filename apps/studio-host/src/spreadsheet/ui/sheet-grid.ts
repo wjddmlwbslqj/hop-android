@@ -1,8 +1,10 @@
 import { formatCellRef, formatRangeRef, normalizeRange, parseRangeRef, type RangeCoord } from '../engine/cell-ref';
 import { computeHiddenFilterRows, evaluateConditionalFormat, getColumnFilterValues } from '../engine/data-ops';
 import { extractFormulaRefs } from '../engine/formula-parser';
+import { resolveBorderColor, resolveCellColors } from '../engine/cell-colors';
 import { formatCellValue } from '../engine/number-format';
 import {
+  cellKey,
   DEFAULT_COL_WIDTH,
   DEFAULT_ROW_HEIGHT,
   findMergeAt,
@@ -11,8 +13,12 @@ import {
   GRID_MAX_ROWS,
   type Worksheet,
 } from '../engine/workbook-model';
-import { renderChartsLayer } from './sheet-charts';
+import { scrollToReveal } from '../speech/sheet-speech-highlight';
+import { renderChartsLayer, type ChartsLayerCallbacks } from './sheet-charts';
 import { t } from '../../hop-i18n';
+import { isTellMeShortcut } from '../../host/wordcraft/tell-me-request';
+
+import { isImeKey, typeToEditStart } from './sheet-type-to-edit';
 
 export const HEADER_COL_W = 46;
 export const HEADER_ROW_H = 24;
@@ -39,8 +45,16 @@ export interface GridViewportCallbacks {
   onResizeRow(row: number, height: number): void;
   onFilterColumnChange(col: number, allowed: string[] | null): void;
   onKeyCommand(e: KeyboardEvent): boolean;
-  onMutateChart: Parameters<typeof renderChartsLayer>[2]['onMutateChart'];
-  onDeleteChart: Parameters<typeof renderChartsLayer>[2]['onDeleteChart'];
+  onMutateChart: ChartsLayerCallbacks['onMutateChart'];
+  onDeleteChart: ChartsLayerCallbacks['onDeleteChart'];
+  /** Chart card extras (rendered spec, selection, send buttons); omitted by panes without charts. */
+  chartHooks?: Omit<ChartsLayerCallbacks, 'onMutateChart' | 'onDeleteChart'>;
+  /** `row:col` keys of find matches on the shown sheet (highlighted with `is-find-hit`). */
+  getFindHits?: () => ReadonlySet<string> | null;
+  /** The cell is being read aloud right now (highlighted with `is-speaking`). */
+  isSpeakingCell?: (row: number, col: number) => boolean;
+  /** The grid sits on the dark surface: authored dark text and slate borders are lifted to stay visible. */
+  isDarkMode?: () => boolean;
 }
 
 export class SheetGrid {
@@ -62,6 +76,8 @@ export class SheetGrid {
   private renderedOnce = false;
   private dragAnchor: { row: number; col: number } | null = null;
   private fillingSource: RangeCoord | null = null;
+  /** The editor was opened by an IME key and has received no text yet: closing it must not clear the cell. */
+  private imeStartPending = false;
   private readonly handleWindowPointerUp: (e: PointerEvent) => void;
 
   constructor(private readonly cb: GridViewportCallbacks) {
@@ -160,6 +176,18 @@ export class SheetGrid {
     let y = HEADER_ROW_H;
     for (let r = 0; r < row; r += 1) y += this.rowHeight(r);
     return y;
+  }
+
+  /** Painted left of a column: a frozen column follows the horizontal scroll so it stays at the left edge. */
+  private cellLeft(col: number): number {
+    const frozen = col < (this.cb.getSheet().freeze?.col ?? 0);
+    return this.colLeft(col) + (frozen ? this.scrollEl.scrollLeft / this.cb.getZoom() : 0);
+  }
+
+  /** Painted top of a row: frozen rows keep their real (custom) heights and follow the vertical scroll. */
+  private cellTop(row: number): number {
+    const frozen = row < (this.cb.getSheet().freeze?.row ?? 0);
+    return this.rowTop(row) + (frozen ? this.scrollEl.scrollTop / this.cb.getZoom() : 0);
   }
 
   private totalWidth(): number {
@@ -310,7 +338,7 @@ export class SheetGrid {
           this.syncEditorValue();
           return;
         }
-        this.cb.onCommitEdit(0, 0);
+        this.finishEdit(0, 0);
       }
 
       if (e.shiftKey) {
@@ -361,17 +389,24 @@ export class SheetGrid {
     });
 
     this.editorEl.addEventListener('input', () => {
+      this.imeStartPending = false;
       this.cb.onEditInput(this.editorEl.value);
     });
+    this.editorEl.addEventListener('compositionstart', () => {
+      this.imeStartPending = false;
+    });
     this.editorEl.addEventListener('keydown', (e) => {
-      e.stopPropagation();
+      // Ctrl+K (Tell Me) is no text-editing key: it reaches the global shortcut listener, every other key stays here
+      if (!isTellMeShortcut(e)) e.stopPropagation();
+      // Enter/Tab/Escape that confirm or cancel an IME composition (Hangul, kana, pinyin) belong to the IME.
+      if (isImeKey(e)) return;
       if (e.key === 'Enter') {
         e.preventDefault();
-        this.cb.onCommitEdit(e.shiftKey ? -1 : 1, 0);
+        this.finishEdit(e.shiftKey ? -1 : 1, 0);
         this.scrollEl.focus({ preventScroll: true });
       } else if (e.key === 'Tab') {
         e.preventDefault();
-        this.cb.onCommitEdit(0, e.shiftKey ? -1 : 1);
+        this.finishEdit(0, e.shiftKey ? -1 : 1);
         this.scrollEl.focus({ preventScroll: true });
       } else if (e.key === 'Escape') {
         e.preventDefault();
@@ -386,17 +421,28 @@ export class SheetGrid {
         e.preventDefault();
         return;
       }
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
-        e.preventDefault();
-        const active = this.cb.getActiveCell();
-        this.cb.onStartEdit(active.row, active.col, e.key);
-      }
+      const typed = typeToEditStart(e);
+      if (typed === null) return;
+      // A printable key starts the edit with that character; an IME key (Hangul, Android hardware keyboard)
+      // opens an empty editor WITHOUT preventDefault so the composition that started lands in the editor.
+      if (typed !== '') e.preventDefault();
+      const active = this.cb.getActiveCell();
+      this.cb.onStartEdit(active.row, active.col, typed);
+      this.imeStartPending = typed === '';
     });
   }
 
+  /** Commits the editor, unless an IME key opened it and no text ever arrived (then the cell stays as it was). */
+  private finishEdit(moveRow: number, moveCol: number): void {
+    const pending = this.imeStartPending;
+    this.imeStartPending = false;
+    if (pending && this.editorEl.value === '') this.cb.onCancelEdit();
+    else this.cb.onCommitEdit(moveRow, moveCol);
+  }
+
   private updateSelectionBox(range: RangeCoord): void {
-    const left = this.colLeft(range.startCol);
-    const top = this.rowTop(range.startRow);
+    const left = this.cellLeft(range.startCol);
+    const top = this.cellTop(range.startRow);
     let right = left;
     for (let c = range.startCol; c <= range.endCol; c += 1) right += this.colWidth(c);
     let bottom = top;
@@ -440,6 +486,22 @@ export class SheetGrid {
     } else if (y + h > this.scrollEl.scrollTop + vh) {
       this.scrollEl.scrollTop = y + h - vh + 16;
     }
+  }
+
+  /**
+   * Brings a cell into view without touching the selection (the read-aloud highlight follows its row). A frozen row
+   * is always on screen, so it never scrolls vertically.
+   */
+  scrollCellIntoView(row: number, col: number): void {
+    const zoom = this.cb.getZoom();
+    const frozenRow = row < (this.cb.getSheet().freeze?.row ?? 0);
+    const next = scrollToReveal(
+      { x: this.colLeft(col) * zoom, y: this.rowTop(row) * zoom, w: this.colWidth(col) * zoom, h: this.rowHeight(row) * zoom },
+      { left: this.scrollEl.scrollLeft, top: this.scrollEl.scrollTop, width: this.scrollEl.clientWidth, height: this.scrollEl.clientHeight },
+      { headerW: HEADER_COL_W * zoom, headerH: HEADER_ROW_H * zoom, frozenRow },
+    );
+    this.scrollEl.scrollLeft = next.left;
+    this.scrollEl.scrollTop = next.top;
   }
 
   private renderRefHighlights(formulaText: string): void {
@@ -497,10 +559,11 @@ export class SheetGrid {
     this.stickyLayerEl.style.transformOrigin = 'top left';
 
     const visibleCols: number[] = [];
+    const freezeCols = sheet.freeze?.col ?? 0;
     let x = HEADER_COL_W;
     for (let c = 0; c < colsLimit; c += 1) {
       const w = this.colWidth(c);
-      if (x + w >= scrollLeft - 120 && x <= scrollLeft + viewW + 180) visibleCols.push(c);
+      if (c < freezeCols || (x + w >= scrollLeft - 120 && x <= scrollLeft + viewW + 180)) visibleCols.push(c);
       x += w;
     }
 
@@ -524,9 +587,9 @@ export class SheetGrid {
     const sel = this.cb.getSelection();
     for (const c of visibleCols) {
       const cw = this.colWidth(c);
-      const colLeft = this.colLeft(c);
+      const colLeft = this.cellLeft(c);
       const hdr = document.createElement('div');
-      hdr.className = `hop-sh-col-hdr${c >= sel.startCol && c <= sel.endCol ? ' is-selected' : ''}`;
+      hdr.className = `hop-sh-col-hdr${c >= sel.startCol && c <= sel.endCol ? ' is-selected' : ''}${c < freezeCols ? ' is-frozen' : ''}`;
       hdr.style.left = `${colLeft}px`;
       hdr.style.width = `${cw}px`;
       hdr.textContent = this.colLetter(c);
@@ -565,9 +628,9 @@ export class SheetGrid {
     this.rowHeadersEl.replaceChildren();
     for (const r of visibleRows) {
       const rh = this.rowHeight(r);
-      const rowTop = this.rowTop(r);
+      const rowTop = this.cellTop(r);
       const hdr = document.createElement('div');
-      hdr.className = `hop-sh-row-hdr${r >= sel.startRow && r <= sel.endRow ? ' is-selected' : ''}`;
+      hdr.className = `hop-sh-row-hdr${r >= sel.startRow && r <= sel.endRow ? ' is-selected' : ''}${r < freezeRows ? ' is-frozen' : ''}`;
       hdr.style.top = `${rowTop}px`;
       hdr.style.height = `${rh}px`;
       hdr.textContent = String(r + 1);
@@ -597,11 +660,14 @@ export class SheetGrid {
     const showFormulas = this.cb.getShowFormulas();
     const showGrid = sheet.showGridlines !== false;
     const filter = sheet.filter;
+    const findHits = this.cb.getFindHits?.() ?? null;
+    const isSpeaking = this.cb.isSpeakingCell;
+    const dark = this.cb.isDarkMode?.() ?? false;
 
     for (const r of visibleRows) {
       const rh = this.rowHeight(r);
       const isFrozenRow = r < freezeRows;
-      const rowTop = isFrozenRow ? HEADER_ROW_H + r * DEFAULT_ROW_HEIGHT + scrollTop : this.rowTop(r);
+      const rowTop = this.cellTop(r);
 
       for (const c of visibleCols) {
         const merge = findMergeAt(sheet, r, c);
@@ -618,11 +684,14 @@ export class SheetGrid {
         }
 
         const cellEl = document.createElement('div');
-        cellEl.className = `hop-sh-cell${showGrid ? '' : ' no-grid'}${isFrozenRow ? ' is-frozen' : ''}`;
+        const hit = findHits?.has(cellKey(r, c)) ? ' is-find-hit' : '';
+        const speaking = isSpeaking?.(r, c) ? ' is-speaking' : '';
+        const frozenCol = c < freezeCols ? ' is-frozen-col' : '';
+        cellEl.className = `hop-sh-cell${showGrid ? '' : ' no-grid'}${isFrozenRow ? ' is-frozen' : ''}${frozenCol}${hit}${speaking}`;
         cellEl.dataset.row = String(r);
         cellEl.dataset.col = String(c);
         cellEl.dataset.ref = formatCellRef(r, c);
-        cellEl.style.left = `${this.colLeft(c)}px`;
+        cellEl.style.left = `${this.cellLeft(c)}px`;
         cellEl.style.top = `${rowTop}px`;
         cellEl.style.width = `${cw}px`;
         cellEl.style.height = `${ch}px`;
@@ -631,8 +700,19 @@ export class SheetGrid {
         const cf = evaluateConditionalFormat(sheet, r, c);
         const style = data?.style;
 
-        if (cf.bg || style?.bg) cellEl.style.backgroundColor = cf.bg ?? style?.bg ?? '';
-        if (cf.color || style?.color) cellEl.style.color = cf.color ?? style?.color ?? '';
+        const formatted = data
+          ? showFormulas && data.raw.startsWith('=')
+            ? { text: data.raw, colorHint: undefined }
+            : formatCellValue(data.value, style?.numFmt)
+          : null;
+        const colors = resolveCellColors({
+          bg: cf.bg ?? style?.bg,
+          color: cf.color ?? style?.color,
+          hint: formatted?.colorHint,
+          dark,
+        });
+        if (colors.bg) cellEl.style.backgroundColor = colors.bg;
+        if (colors.color) cellEl.style.color = colors.color;
         if (style?.bold) cellEl.style.fontWeight = '700';
         if (style?.italic) cellEl.style.fontStyle = 'italic';
         if (style?.underline || style?.strikethrough) {
@@ -649,7 +729,7 @@ export class SheetGrid {
           const fmtB = (side: { style: 'thin' | 'medium' | 'double'; color?: string } | undefined) => {
             if (!side) return '';
             const w = side.style === 'double' ? '3px double' : side.style === 'medium' ? '2px solid' : '1px solid';
-            return `${w} ${side.color ?? '#334155'}`;
+            return `${w} ${resolveBorderColor(side.color, '#334155', dark)}`;
           };
           if (style.borders.top) cellEl.style.borderTop = fmtB(style.borders.top);
           if (style.borders.right) cellEl.style.borderRight = fmtB(style.borders.right);
@@ -665,11 +745,7 @@ export class SheetGrid {
           cellEl.appendChild(bar);
         }
 
-        if (data) {
-          const formatted = showFormulas && data.raw.startsWith('=')
-            ? { text: data.raw }
-            : formatCellValue(data.value, style?.numFmt);
-          if (formatted.colorHint && !cf.color && !style?.color) cellEl.style.color = formatted.colorHint;
+        if (data && formatted) {
           const align = style?.hAlign ?? (typeof data.value === 'number' ? 'right' : typeof data.value === 'boolean' ? 'center' : 'left');
           cellEl.style.justifyContent = align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start';
           cellEl.style.textAlign = align;
@@ -714,8 +790,8 @@ export class SheetGrid {
       const merge = findMergeAt(sheet, act.row, act.col);
       const er = merge ? merge.startRow : act.row;
       const ec = merge ? merge.startCol : act.col;
-      this.editorEl.style.left = `${this.colLeft(ec)}px`;
-      this.editorEl.style.top = `${this.rowTop(er)}px`;
+      this.editorEl.style.left = `${this.cellLeft(ec)}px`;
+      this.editorEl.style.top = `${this.cellTop(er)}px`;
       this.editorEl.style.width = `${Math.max(this.colWidth(ec), 140)}px`;
       this.editorEl.style.height = `${this.rowHeight(er)}px`;
       this.editorEl.value = this.cb.getEditText();
@@ -727,6 +803,7 @@ export class SheetGrid {
 
     if (this.cb.showCharts !== false) {
       renderChartsLayer(this.chartsLayerEl, sheet, {
+        ...this.cb.chartHooks,
         onMutateChart: this.cb.onMutateChart,
         onDeleteChart: this.cb.onDeleteChart,
       });

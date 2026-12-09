@@ -1,0 +1,106 @@
+/* "Print slides" dialog (slide-print-dialog.ts). The printed pages themselves are styled by slide-print-dom.ts (@media print). */
+
+/* the dialog lives on <body>, outside .hop-sl-workspace where --sl-accent is defined */
+.hop-sp-dialog {
+  --sl-accent: var(--hop-slide-accent-solid, #b5380c);
+  width: min(460px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  gap: 10px;
+}
+.hop-sp-btn {
+  flex: 0 0 auto;
+  padding: 7px 18px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hop-sp-btn.is-primary { background: var(--sl-accent); border-color: var(--sl-accent); color: #ffffff; }
+.hop-sp-btn:focus-visible { outline: 2px solid var(--color-primary, #2563eb); outline-offset: 2px; }
+.hop-sp-title { margin: 0; font-size: 16px; font-weight: 700; }
+.hop-sp-set {
+  margin: 0;
+  padding: 6px 10px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.hop-sp-set > legend { padding: 0 4px; font-size: 12px; font-weight: 700; color: #475569; }
+
+.hop-sp-layouts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.hop-sp-layout {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.hop-sp-layout > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.hop-sp-layout:has(> input:checked) { border-color: var(--sl-accent, #b5380c); background: #fff5f2; box-shadow: 0 0 0 1px var(--sl-accent, #b5380c); }
+.hop-sp-layout:has(> input:focus-visible) { outline: 2px solid var(--color-primary, #2563eb); outline-offset: 2px; }
+/* same states without :has() (WebView < 105): marked on the glyph and number that follow the input */
+.hop-sp-layout > input:checked ~ .hop-sp-glyph { outline: 2px solid var(--sl-accent, #b5380c); outline-offset: 2px; }
+.hop-sp-layout > input:checked ~ .hop-sp-layout-n { color: var(--sl-accent, #b5380c); }
+.hop-sp-layout > input:focus-visible ~ .hop-sp-glyph { box-shadow: 0 0 0 3px var(--color-primary, #2563eb); }
+.hop-sp-layout-n { font-size: 13px; font-weight: 700; }
+
+/* a miniature page: portrait sheet with the slide cells of that layout */
+.hop-sp-glyph {
+  display: grid;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 32px;
+  height: 42px;
+  padding: 3px;
+  border: 1px solid #94a3b8;
+  border-radius: 2px;
+  background: #ffffff;
+}
+.hop-sp-glyph > i { display: block; aspect-ratio: 16 / 9; background: #cbd5e1; border-radius: 1px; }
+.hop-sp-glyph-1 { grid-template-columns: 1fr; }
+.hop-sp-glyph-2 { grid-template-columns: 1fr; align-content: space-evenly; }
+.hop-sp-glyph-4 { grid-template-columns: 1fr 1fr; align-content: space-evenly; }
+.hop-sp-glyph-6 { grid-template-columns: 1fr 1fr; align-content: space-evenly; }
+
+.hop-sp-check,
+.hop-sp-radio { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 13px; }
+.hop-sp-check > input,
+.hop-sp-radio input[type="radio"],
+.hop-sp-custom-label > input { margin: 0; width: 16px; height: 16px; flex: none; }
+.hop-sp-custom-label { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.hop-sp-radio-custom .hop-sp-range-input { flex: 1; min-width: 0; width: auto; }
+.hop-sp-range-input.is-inactive { opacity: 0.6; }
+.hop-sp-range-input[aria-invalid="true"] { border-color: #dc2626; }
+
+.hop-sp-error { margin: 0; font-size: 12px; font-weight: 600; color: #b91c1c; }
+.hop-sp-summary { margin: 0; font-size: 13px; font-weight: 600; color: #0f172a; }
+.hop-sp-warn { margin: 0; font-size: 12px; color: #b45309; }
+.hop-sp-muted { margin: 0; font-size: 12px; color: #64748b; }
+.hop-sp-error[hidden],
+.hop-sp-warn[hidden] { display: none; }
+.hop-sp-btn:disabled { opacity: 0.45; cursor: default; }
+
+@media (pointer: coarse), (max-width: 520px) {
+  .hop-sp-check,
+  .hop-sp-radio { min-height: 44px; }
+  .hop-sp-layout { min-height: 64px; }
+  .hop-sp-btn { min-height: 44px; min-width: 88px; }
+  .hop-sp-range-input { min-height: 40px; font-size: 16px; }
+}

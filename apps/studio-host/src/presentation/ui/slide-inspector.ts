@@ -1,16 +1,32 @@
 import { t } from '../../hop-i18n';
 import type { ElementAnimationEffect, PresentationDeck, Slide, SlideElement } from '../model/slide-model';
+import { createChartKindRow } from './slide-inspector-chart';
+import { createInspectorTextRows } from './slide-inspector-text';
+import type { TextControlsHost } from './slide-text-controls';
+
+/** Kind shown after the name in the object list ("Text box (text)"). */
+const KIND_LABEL_KEYS: Record<SlideElement['kind'], string> = {
+  text: 'hop.brandingLeaks.kindText',
+  shape: 'hop.brandingLeaks.kindShape',
+  image: 'hop.brandingLeaks.kindImage',
+  table: 'hop.brandingLeaks.kindTable',
+  chart: 'hop.brandingLeaks.kindChart',
+};
 
 export interface SlideInspectorCallbacks {
   onSelectElement(elId: string | null): void;
   onBeforeMutate(): void;
   onMutated(structural?: boolean): void;
   onEditElement(elId: string): void;
+  /** open a table / chart in the side sheet (spreadsheet instance) */
+  onEditInSheet(elId: string): void;
   onDuplicateElement(elId: string): void;
   onDeleteElement(elId: string): void;
   onArrangeZ(elId: string, dir: 'front' | 'back'): void;
   onAlignSlide(elId: string, align: 'center' | 'middle'): void;
   onModifyTable(elId: string, op: 'addRow' | 'delRow' | 'addCol' | 'delCol'): void;
+  /** font family / size controls for text and shape elements; absent: the rows are not rendered */
+  textControls?: TextControlsHost;
 }
 
 export interface SlideInspectorController {
@@ -74,6 +90,7 @@ export function createSlideInspector(cb: SlideInspectorCallbacks): SlideInspecto
       mkRow(t('hop.slides.rotate'), mkNum(el.rotation, (n) => { el.rotation = Math.round(n); })),
     );
     root.appendChild(grid);
+    if (cb.textControls) root.appendChild(createInspectorTextRows(el, cb.textControls, mkRow));
 
     const opRange = document.createElement('input');
     opRange.type = 'range';
@@ -103,11 +120,18 @@ export function createSlideInspector(cb: SlideInspectorCallbacks): SlideInspecto
       cb.onMutated(true);
     });
     root.appendChild(mkRow(t('hop.slides.animation'), animSel));
+    if (el.kind === 'chart') root.appendChild(createChartKindRow(el, cb));
 
     const actionWrap = document.createElement('div');
     actionWrap.className = 'hop-sl-insp-actions';
-    if (el.kind === 'text' || el.kind === 'shape' || el.kind === 'chart') {
+    if (el.kind === 'text' || el.kind === 'shape') {
       actionWrap.appendChild(mkBtn(t('hop.slides.editContent'), () => cb.onEditElement(el.id), 'is-primary'));
+    }
+    if (el.kind === 'table' || el.kind === 'chart') {
+      const editBtn = mkBtn(t('hop.slideSheetLink.editInSheet'), () => cb.onEditInSheet(el.id), 'is-primary');
+      editBtn.dataset.slInsp = 'edit-in-sheet';
+      editBtn.title = t('hop.slideSheetLink.editInSheetTip');
+      actionWrap.appendChild(editBtn);
     }
     if (el.kind === 'table') {
       actionWrap.append(
@@ -148,7 +172,7 @@ export function createSlideInspector(cb: SlideInspectorCallbacks): SlideInspecto
     const list = document.createElement('div');
     list.className = 'hop-sl-layer-list';
     for (const item of [...slide.elements].sort((a, b) => b.zIndex - a.zIndex)) {
-      const btn = mkBtn(`${item.name} (${item.kind})`, () => cb.onSelectElement(item.id));
+      const btn = mkBtn(`${item.name} (${t(KIND_LABEL_KEYS[item.kind])})`, () => cb.onSelectElement(item.id));
       btn.classList.add('hop-sl-layer-item');
       list.appendChild(btn);
     }

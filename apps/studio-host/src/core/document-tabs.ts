@@ -1,4 +1,5 @@
 import type { DocumentInfo, EventBus } from '@/upstream/core';
+import { t } from '../hop-i18n';
 import type { DocumentFormat } from './document-files';
 
 export interface DocumentTabEntry {
@@ -24,6 +25,11 @@ export interface DocumentTabHost {
   } | null>;
   openFileInNewTab(): Promise<void>;
   onAllTabsClosed(): Promise<void>;
+  /**
+   * Called with the tab already active when it has unsaved changes.
+   * Resolves false when the user cancels (save / don't save / cancel dialog).
+   */
+  confirmCloseDirtyTab?(tab: DocumentTabEntry): Promise<boolean>;
 }
 
 export class DocumentTabManager {
@@ -31,6 +37,7 @@ export class DocumentTabManager {
   private activeTabId: string | null = null;
   private barEl: HTMLElement | null = null;
   private switching = false;
+  private closing = false;
 
   constructor(
     private eventBus: EventBus,
@@ -118,8 +125,17 @@ export class DocumentTabManager {
   }
 
   async closeTab(tabId: string): Promise<void> {
-    if (this.switching) return;
-    const index = this.tabs.findIndex((tab) => tab.id === tabId);
+    if (this.switching || this.closing) return;
+    const tab = this.tabs.find((entry) => entry.id === tabId);
+    if (!tab) return;
+    this.closing = true;
+    try {
+      if (!await this.confirmCloseIfDirty(tab)) return;
+    } finally {
+      this.closing = false;
+    }
+    // the tab list may have changed while the dialog was open
+    const index = this.tabs.indexOf(tab);
     if (index === -1) return;
     const wasActive = this.activeTabId === tabId;
     this.tabs.splice(index, 1);
@@ -138,6 +154,13 @@ export class DocumentTabManager {
     } else {
       this.render();
     }
+  }
+
+  private async confirmCloseIfDirty(tab: DocumentTabEntry): Promise<boolean> {
+    if (!tab.dirty || !this.host.confirmCloseDirtyTab) return true;
+    if (tab.id !== this.activeTabId) await this.activateTab(tab.id);
+    if (tab.id !== this.activeTabId) return false;
+    return this.host.confirmCloseDirtyTab(tab);
   }
 
   async createNewTab(format?: DocumentFormat): Promise<void> {
@@ -196,7 +219,7 @@ export class DocumentTabManager {
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'hop-doc-tab-close';
-      closeBtn.setAttribute('aria-label', `${tab.title} 닫기`);
+      closeBtn.setAttribute('aria-label', t('hop.brandingLeaks.tabClose', { title: tab.title }));
       closeBtn.textContent = '×';
       closeBtn.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -219,8 +242,8 @@ export class DocumentTabManager {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'hop-doc-tab-add';
-    addBtn.title = '새 탭';
-    addBtn.setAttribute('aria-label', '새 탭');
+    addBtn.title = t('hop.brandingLeaks.tabNew');
+    addBtn.setAttribute('aria-label', t('hop.brandingLeaks.tabNew'));
     addBtn.textContent = '+';
     addBtn.addEventListener('click', () => {
       void this.createNewTab();
@@ -229,8 +252,8 @@ export class DocumentTabManager {
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
     openBtn.className = 'hop-doc-tab-open';
-    openBtn.title = '열기';
-    openBtn.setAttribute('aria-label', '파일 열기');
+    openBtn.title = t('hop.common.open');
+    openBtn.setAttribute('aria-label', t('hop.brandingLeaks.tabOpenFile'));
     openBtn.textContent = '📂';
     openBtn.addEventListener('click', () => {
       this.snapshotCurrentTabBytes();

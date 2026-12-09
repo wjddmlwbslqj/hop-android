@@ -27,8 +27,8 @@
 }
 
 .hop-app-switch-btn.is-active[data-app-target="spreadsheet"] {
-  background: #107c41;
-  border-color: #107c41;
+  background: var(--hop-sheet-accent-solid);
+  border-color: var(--hop-sheet-accent-solid);
   color: #ffffff;
 }
 
@@ -85,7 +85,8 @@
   flex-direction: column;
   background: var(--ui-surface, #ffffff);
   color: var(--ui-text, #0f172a);
-  --sh-accent: #107c41;
+  --sh-accent: var(--hop-sheet-accent);
+  --sh-accent-solid: var(--hop-sheet-accent-solid);
 }
 
 .hop-sh-workspace[hidden] { display: none; }
@@ -149,8 +150,8 @@
 }
 
 .hop-sh-pill.is-primary {
-  background: var(--sh-accent);
-  border-color: var(--sh-accent);
+  background: var(--sh-accent-solid);
+  border-color: var(--sh-accent-solid);
   color: #ffffff;
 }
 
@@ -190,11 +191,13 @@
   cursor: pointer;
 }
 
-.hop-sh-rbtn:hover { background: color-mix(in srgb, var(--sh-accent, #107c41) 10%, transparent); }
+.hop-sh-rbtn:hover { background: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 10%, transparent); }
 .hop-sh-rbtn.is-active {
-  background: color-mix(in srgb, var(--sh-accent, #107c41) 16%, transparent);
-  border-color: var(--sh-accent, #107c41);
-  color: var(--sh-accent, #107c41);
+  background: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 16%, transparent);
+  border-color: var(--sh-accent, var(--hop-sheet-accent));
+  color: var(--sh-accent, var(--hop-sheet-accent));
+  /* Accent ink pulled toward the body text: >= 4.5:1 on the tinted fill in light (#333) and dark (#eef1f5) themes. */
+  color: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 60%, var(--ui-text, #333333));
 }
 
 .hop-sh-color {
@@ -241,7 +244,7 @@
   cursor: pointer;
 }
 
-.hop-sh-fx-btn.is-active { background: var(--sh-accent, #107c41); color: #ffffff; border-color: var(--sh-accent, #107c41); }
+.hop-sh-fx-btn.is-active { background: var(--sh-accent-solid, var(--hop-sheet-accent-solid)); color: #ffffff; border-color: var(--sh-accent-solid, var(--hop-sheet-accent-solid)); }
 .hop-sh-ref-chips { display: flex; gap: 4px; flex: 0 0 auto; overflow: hidden; max-width: 220px; }
 .hop-sh-ref-chip {
   font-size: 10px;
@@ -295,28 +298,9 @@
   cursor: pointer;
   font-size: 11px;
 }
-.hop-sh-fn-item:hover { background: color-mix(in srgb, var(--sh-accent, #107c41) 10%, transparent); }
+.hop-sh-fn-item:hover { background: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 10%, transparent); }
 
-/* Find Bar */
-.hop-sh-find-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  background: var(--ui-surface-muted, #f8fafc);
-  border-bottom: 1px solid var(--ui-border, #e2e8f0);
-}
-.hop-sh-find-bar[hidden] { display: none; }
-.hop-sh-find-input {
-  flex: 1 1 auto;
-  max-width: 260px;
-  padding: 3px 8px;
-  border: 1px solid var(--ui-border, #cbd5e1);
-  border-radius: 5px;
-  background: var(--ui-surface, #ffffff);
-  color: inherit;
-  font-size: 12px;
-}
+/* Find bar: see spreadsheet-find.css */
 
 /* Stage & Virtualized Grid */
 .hop-sh-stage {
@@ -394,8 +378,8 @@
 .hop-sh-col-hdr { top: 0; height: 24px; }
 .hop-sh-row-hdr { left: 0; width: 46px; }
 .hop-sh-col-hdr.is-selected, .hop-sh-row-hdr.is-selected {
-  background: color-mix(in srgb, var(--sh-accent, #107c41) 18%, var(--ui-surface-muted, #f1f5f9));
-  color: var(--sh-accent, #107c41);
+  background: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 18%, var(--ui-surface-muted, #f1f5f9));
+  color: var(--sh-accent, var(--hop-sheet-accent));
   font-weight: 700;
 }
 
@@ -435,6 +419,12 @@
 .hop-sh-cell.no-grid { border-color: transparent; }
 .hop-sh-cell.is-wrap { white-space: normal; line-height: 1.2; }
 .hop-sh-cell.is-frozen { z-index: 4; box-shadow: 0 1px 0 var(--ui-border-strong, #cbd5e1); }
+/* Frozen columns stay at the left edge while scrolling; the frozen corner block sits above both bands. */
+.hop-sh-cell.is-frozen-col { z-index: 4; box-shadow: 1px 0 0 var(--ui-border-strong, #cbd5e1); }
+.hop-sh-cell.is-frozen.is-frozen-col { z-index: 5; box-shadow: 1px 1px 0 var(--ui-border-strong, #cbd5e1); }
+/* Headers of frozen rows/columns stay put: paint them above the headers that scroll underneath. */
+.hop-sh-col-hdr.is-frozen,
+.hop-sh-row-hdr.is-frozen { z-index: 2; }
 .hop-sh-cell-text { position: relative; z-index: 1; overflow: hidden; text-overflow: ellipsis; width: 100%; }
 
 .hop-sh-databar {
@@ -468,13 +458,13 @@
   font-size: 10px;
   cursor: pointer;
 }
-.hop-sh-filter-btn.is-filtered { background: var(--sh-accent, #107c41); color: #ffffff; border-color: var(--sh-accent, #107c41); }
+.hop-sh-filter-btn.is-filtered { background: var(--sh-accent-solid, var(--hop-sheet-accent-solid)); color: #ffffff; border-color: var(--sh-accent-solid, var(--hop-sheet-accent-solid)); }
 
 .hop-sh-selection-box {
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid var(--sh-accent, #107c41);
-  background: rgba(16, 124, 65, 0.06);
+  border: 2px solid var(--sh-accent, var(--hop-sheet-accent));
+  background: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 6%, transparent);
   pointer-events: none;
 }
 
@@ -482,7 +472,7 @@
   position: absolute;
   width: 9px;
   height: 9px;
-  background: var(--sh-accent, #107c41);
+  background: var(--sh-accent, var(--hop-sheet-accent));
   border: 1.5px solid #ffffff;
   border-radius: 2px;
   pointer-events: auto;
@@ -499,7 +489,7 @@
 .hop-sh-cell-editor {
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid var(--sh-accent, #107c41);
+  border: 2px solid var(--sh-accent, var(--hop-sheet-accent));
   padding: 0 6px;
   background: var(--ui-surface, #ffffff);
   color: var(--ui-text, #0f172a);
@@ -525,6 +515,7 @@
 }
 
 .hop-sh-chart-head {
+  touch-action: none;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -549,6 +540,7 @@
 .hop-sh-chart-body { flex: 1 1 auto; padding: 4px; min-height: 0; }
 .hop-sh-chart-resize {
   position: absolute;
+  touch-action: none;
   right: 0;
   bottom: 0;
   width: 14px;
@@ -585,7 +577,7 @@
   padding: 3px 8px;
   cursor: pointer;
 }
-.hop-sh-fp-actions button.is-primary { background: var(--sh-accent, #107c41); color: #ffffff; border-color: var(--sh-accent, #107c41); }
+.hop-sh-fp-actions button.is-primary { background: var(--sh-accent-solid, var(--hop-sheet-accent-solid)); color: #ffffff; border-color: var(--sh-accent-solid, var(--hop-sheet-accent-solid)); }
 
 /* Mobile Cards View */
 .hop-sh-cards { flex: 1 1 auto; overflow: auto; display: flex; flex-direction: column; background: var(--ui-surface, #ffffff); }
@@ -627,7 +619,7 @@
   text-align: left;
   cursor: pointer;
 }
-.hop-sh-card-heading { font-weight: 700; font-size: 14px; color: var(--sh-accent, #107c41); }
+.hop-sh-card-heading { font-weight: 700; font-size: 14px; color: var(--sh-accent, var(--hop-sheet-accent)); }
 .hop-sh-card-kv { font-size: 12px; opacity: 0.85; }
 .hop-sh-cards-detail { padding: 14px; display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
 .hop-sh-card-field { display: flex; flex-direction: column; gap: 4px; }
@@ -665,7 +657,7 @@
   cursor: pointer;
 }
 .hop-sh-kp-key.is-secondary { background: color-mix(in srgb, var(--ui-border, #cbd5e1) 45%, var(--ui-surface, #ffffff)); font-size: 12px; }
-.hop-sh-kp-key.is-emphasis { background: var(--sh-accent, #107c41); color: #ffffff; border-color: var(--sh-accent, #107c41); }
+.hop-sh-kp-key.is-emphasis { background: var(--sh-accent-solid, var(--hop-sheet-accent-solid)); color: #ffffff; border-color: var(--sh-accent-solid, var(--hop-sheet-accent-solid)); }
 
 /* Sheet tabs + Status bar */
 .hop-sh-sheet-bar {
@@ -690,8 +682,8 @@
   cursor: pointer;
 }
 .hop-sh-sheet-tab.is-active {
-  background: var(--sh-accent, #107c41);
-  border-color: var(--sh-accent, #107c41);
+  background: var(--sh-accent-solid, var(--hop-sheet-accent-solid));
+  border-color: var(--sh-accent-solid, var(--hop-sheet-accent-solid));
   color: #ffffff;
 }
 .hop-sh-sheet-add {
@@ -713,11 +705,15 @@
   gap: 10px;
   padding: 4px 10px;
   font-size: 11px;
-  background: var(--sh-accent, #107c41);
+  background: var(--sh-accent-solid, var(--hop-sheet-accent-solid));
   color: #ffffff;
   flex-wrap: wrap;
 }
 .hop-sh-status-agg { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Minimum / maximum are a wide-screen extra of the live selection summary. */
+@media (max-width: 760px) {
+  .hop-sh-status-part.is-extra { display: none; }
+}
 .hop-sh-status-right { display: flex; align-items: center; gap: 6px; }
 .hop-sh-status-btn {
   border: 1px solid rgba(255, 255, 255, 0.35);
@@ -731,7 +727,8 @@
 
 /* Split-Pane Table Side Sheet Builder */
 .hop-ts-pane {
-  --sh-accent: #107c41;
+  --sh-accent: var(--hop-sheet-accent);
+  --sh-accent-solid: var(--hop-sheet-accent-solid);
   position: relative;
   flex: 0 0 auto;
   width: min(500px, 48%);
@@ -812,8 +809,8 @@
 }
 
 .hop-ts-btn.is-primary {
-  background: var(--sh-accent);
-  border-color: var(--sh-accent);
+  background: var(--sh-accent-solid);
+  border-color: var(--sh-accent-solid);
   color: #ffffff;
 }
 
@@ -972,17 +969,17 @@
   }
 
   #hop-editor-row[data-table-sheet-open="true"] > #editor-area {
-    flex: 1 1 42%;
-    min-height: 160px;
+    flex: 1 1 28%;
+    min-height: 120px;
   }
 
   #hop-editor-row[data-table-sheet-open="true"] > #hop-table-sheet-pane {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0;
-    flex: 0 0 58%;
+    flex: 0 0 72%;
     border-left: 0;
-    border-top: 2px solid var(--sh-accent, #107c41);
+    border-top: 2px solid var(--sh-accent, var(--hop-sheet-accent));
   }
 
   #studio-root[data-table-sheet-open="true"] #hop-mobile-pill {
@@ -992,4 +989,17 @@
   .hop-ts-resizer {
     display: none;
   }
+}
+
+/* Touch: the resize corner keeps its small look but gets a 44px hit area (pseudo-element hits count for the handle). */
+@media (pointer: coarse) {
+  .hop-sh-chart-resize::before {
+    content: '';
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    width: 44px;
+    height: 44px;
+  }
+  .hop-sh-chart-head { min-height: 44px; }
 }

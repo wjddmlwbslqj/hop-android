@@ -1,0 +1,139 @@
+/* Tell Me in the sheet and slide workspaces (the document palette keeps its styles in wordcraft-features.css).
+   Everything is scoped to the workspace backdrops (`data-mode`), so the Hangul / Word palette is untouched. */
+
+.hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-item-label,
+.hop-tm-backdrop[data-mode='presentation'] .hop-tm-item-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The right-hand text is a shortcut or a readable category here, not a raw command id. */
+.hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-item-meta,
+.hop-tm-backdrop[data-mode='presentation'] .hop-tm-item-meta {
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+/* Rows that cannot run right now: shown, muted, with the reason under the label. */
+.hop-tm-item.is-disabled {
+  cursor: not-allowed;
+  color: var(--color-text-muted, rgba(100, 116, 139, 0.95));
+  background: transparent;
+}
+
+.hop-tm-item.is-disabled:hover {
+  background: var(--color-hover-bg, rgba(127, 127, 127, 0.1));
+  color: var(--color-text-muted, rgba(100, 116, 139, 0.95));
+}
+
+.hop-tm-item.is-disabled .hop-tm-item-meta {
+  opacity: 0.55;
+}
+
+.hop-tm-item-reason {
+  display: block;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 400;
+  color: var(--color-text-muted, rgba(100, 116, 139, 0.95));
+}
+
+/* Dark workspaces: keep the dialog readable on top of a dark grid / slide canvas. */
+@media (prefers-color-scheme: dark) {
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-dialog,
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-dialog {
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* Phones and tablets in portrait: a full-width sheet pinned to the top of the VISIBLE viewport (`--hop-tm-vv-*` are
+   kept in sync with `visualViewport` by tell-me.ts, so the soft keyboard never covers the list), 44px touch rows. */
+@media (max-width: 820px), (pointer: coarse) and (max-width: 1024px) {
+  .hop-tm-backdrop[data-mode='spreadsheet'],
+  .hop-tm-backdrop[data-mode='presentation'] {
+    inset: auto 0 auto 0;
+    top: var(--hop-tm-vv-top, 0px);
+    height: var(--hop-tm-vv-h, 100dvh);
+    padding: 0;
+    align-items: flex-start;
+    background: rgba(15, 23, 42, 0.5);
+  }
+
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-dialog,
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-dialog {
+    width: 100%;
+    max-height: 100%;
+    border-width: 0 0 1px;
+    border-radius: 0 0 16px 16px;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-search-row,
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-search-row {
+    min-height: 52px;
+    padding: 6px 14px;
+  }
+
+  /* 16px keeps mobile browsers from zooming the page when the input takes the focus. */
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-input,
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-results,
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-results {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 4px 6px calc(10px + env(safe-area-inset-bottom, 0px));
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-item,
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-item {
+    min-height: 44px;
+    font-size: 15px;
+    padding: 8px 12px;
+  }
+
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-item-meta,
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-item-meta {
+    font-size: 12px;
+  }
+
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-item-reason,
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-item-reason {
+    font-size: 12px;
+  }
+}
+
+/* Touch screens keep :hover on the last tapped row; only the keyboard / tap selection may colour a row there. */
+@media (hover: none) {
+  .hop-tm-backdrop[data-mode='spreadsheet'] .hop-tm-item:hover:not(.is-selected):not(.is-disabled),
+  .hop-tm-backdrop[data-mode='presentation'] .hop-tm-item:hover:not(.is-selected):not(.is-disabled) {
+    background: transparent;
+    color: inherit;
+  }
+}
+
+/* The slide ribbon repeats its Tell Me pill on the Home tab for phones (the quick row sits past the tabs there). */
+.hop-sl-btn[data-sl-action='tell-me-home'] {
+  display: none;
+}
+
+/* The Tell Me pill leads the sheet's quick row on a narrow screen, so it is in view without scrolling the ribbon,
+   with a finger-sized hit area; the slide ribbon shows its Home tab copy. */
+@media (max-width: 760px) {
+  .hop-sl-btn[data-sl-action='tell-me-home'] {
+    display: inline-flex;
+  }
+
+  .hop-sh-quick .hop-sh-pill[data-sh-action='tell-me'] {
+    order: -1;
+    min-height: 36px;
+  }
+}

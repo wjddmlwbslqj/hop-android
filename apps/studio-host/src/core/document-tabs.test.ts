@@ -384,6 +384,43 @@ describe('DocumentTabManager', () => {
     await manager.activateTab(cachedTab.id);
     expect(exportHwpBytes).toHaveBeenCalledTimes(1);
   });
+
+  describe('closing a dirty tab (jr-02)', () => {
+    function entry(title: string, dirty: boolean) {
+      return { docId: null, title, sourcePath: `/d/${title}`, format: 'docx' as const, dirty, bytes: new Uint8Array([1]), docInfo: docInfo() };
+    }
+
+    it('keeps the tab when the user cancels the unsaved-changes dialog', async () => {
+      const confirmCloseDirtyTab = vi.fn(async () => false);
+      const { manager, host } = createHarness({ confirmCloseDirtyTab });
+      const tab = manager.upsertActiveDocument(entry('a.docx', true));
+      await manager.closeTab(tab.id);
+      expect(confirmCloseDirtyTab).toHaveBeenCalledTimes(1);
+      expect(manager.getTabs()).toHaveLength(1);
+      expect(host.onAllTabsClosed).not.toHaveBeenCalled();
+    });
+
+    it('closes after confirmation and activates a dirty background tab before asking', async () => {
+      const order: string[] = [];
+      const restoreTabDocument = vi.fn(async (t: { title: string }) => { order.push(`restore:${t.title}`); });
+      const confirmCloseDirtyTab = vi.fn(async (t: { title: string }) => { order.push(`confirm:${t.title}`); return true; });
+      const { manager } = createHarness({ confirmCloseDirtyTab, restoreTabDocument });
+      const dirty = manager.upsertActiveDocument(entry('dirty.docx', true));
+      manager.upsertActiveDocument(entry('clean.docx', false));
+      await manager.closeTab(dirty.id);
+      expect(order).toEqual(['restore:dirty.docx', 'confirm:dirty.docx', 'restore:clean.docx']);
+      expect(manager.getTabs().map((t) => t.title)).toEqual(['clean.docx']);
+    });
+
+    it('does not ask for clean tabs', async () => {
+      const confirmCloseDirtyTab = vi.fn(async () => false);
+      const { manager } = createHarness({ confirmCloseDirtyTab });
+      const tab = manager.upsertActiveDocument(entry('c.docx', false));
+      await manager.closeTab(tab.id);
+      expect(confirmCloseDirtyTab).not.toHaveBeenCalled();
+      expect(manager.getTabs()).toHaveLength(0);
+    });
+  });
 });
 
 import { afterEach as afterEachDocxTab, beforeEach as beforeEachDocxTab, describe as describeDocxTab, expect as expectDocxTab, it as itDocxTab, vi as viDocxTab } from 'vitest';

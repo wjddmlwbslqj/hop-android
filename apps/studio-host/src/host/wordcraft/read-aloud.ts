@@ -8,6 +8,7 @@ import {
 } from '../../core/android-bridge';
 import { detectDesktopPlatform } from '../../core/platform';
 import { t } from '../../hop-i18n';
+import { emitToolCommand, toolCanExecute } from '../bridges/tools-router';
 import {
   extractDocumentSentences,
   type ReadAloudSentence,
@@ -19,9 +20,9 @@ export const READ_ALOUD_TOGGLE_EVENT = 'hop-read-aloud-toggle';
 export const readAloudCommand: CommandDef = {
   id: 'tools:read-aloud',
   label: t('hop.readAloud.title'),
-  canExecute: (ctx) => ctx.hasDocument,
+  canExecute: (ctx) => toolCanExecute(ctx.hasDocument),
   execute(services) {
-    services.eventBus.emit(READ_ALOUD_TOGGLE_EVENT);
+    emitToolCommand(services.eventBus, 'tools:read-aloud', READ_ALOUD_TOGGLE_EVENT);
   },
 };
 

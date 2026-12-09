@@ -1,0 +1,94 @@
+/*
+ * Sheet view modes: dark surface and focus mode.
+ *
+ * Everything is scoped to the sheet workspace (`.hop-sh-workspace`) and switched by attributes the
+ * sheet host sets on its own root (`data-view-dark`, `data-view-focus`); the only rules outside it
+ * hide the app's menu bar while `#studio-root[data-sheet-focus]` is set. Removing the attributes
+ * removes every trace, there is no leftover inline state.
+ */
+
+/* ---- Dark: the neutral --ui-* tokens and the accents come from the shared `[data-view-dark]` scope in
+   styles/hop-tokens.css (same values as the app dark theme); nothing is re-declared here. ---- */
+
+/* Native form controls inherit the dark scheme; keep their text on the sheet ink. */
+.hop-sh-workspace[data-view-dark="true"] input,
+.hop-sh-workspace[data-view-dark="true"] select,
+.hop-sh-workspace[data-view-dark="true"] textarea {
+  color: var(--ui-text);
+}
+
+/* The match highlight must stay visible on dark cells. */
+.hop-sh-workspace[data-view-dark="true"] .hop-sh-cell.is-find-hit {
+  background-color: rgba(250, 204, 21, 0.3);
+}
+
+/* Charts and their white frames are drawings, not UI: they are never recolored. */
+.hop-sh-workspace[data-view-dark="true"] .hop-sh-chart-body svg {
+  color-scheme: light;
+}
+
+/* ---- Focus: ribbon, formula bar and status bar step aside, the grid takes the room ---- */
+.hop-sh-workspace[data-view-focus="true"] {
+  position: relative;
+}
+
+.hop-sh-workspace[data-view-focus="true"] .hop-sh-ribbon,
+.hop-sh-workspace[data-view-focus="true"] .hop-sh-formula-bar,
+.hop-sh-workspace[data-view-focus="true"] .hop-sh-status {
+  display: none;
+}
+
+/* Room for the exit button next to the sheet tabs. */
+.hop-sh-workspace[data-view-focus="true"] .hop-sh-sheet-bar {
+  padding-right: 150px;
+}
+
+#studio-root[data-sheet-focus="true"] #menu-bar,
+#studio-root[data-sheet-focus="true"] #hop-doc-tabs {
+  display: none !important;
+}
+
+.hop-sh-focus-exit {
+  display: none;
+}
+
+.hop-sh-workspace[data-view-focus="true"] .hop-sh-focus-exit:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  z-index: 40;
+  min-height: 28px;
+  padding: 3px 12px;
+  border: 1px solid var(--ui-border-strong, #cbd5e1);
+  border-radius: 999px;
+  background: var(--ui-surface, #ffffff);
+  color: var(--ui-text, #0f172a);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hop-sh-workspace[data-view-focus="true"] .hop-sh-focus-exit:hover {
+  background: var(--ui-surface, #ffffff); background: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 14%, var(--ui-surface, #ffffff));
+}
+
+/* The app-wide focus mode already shows its own exit button. */
+#studio-root[data-focus-mode="true"] .hop-sh-focus-exit {
+  display: none !important;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .hop-sh-workspace[data-view-focus="true"] .hop-sh-focus-exit:not([hidden]) {
+    min-height: 36px;
+    padding: 4px 14px;
+    bottom: 3px;
+    /* keep clear of the gesture bar on phones */
+    right: max(8px, env(safe-area-inset-right, 0px));
+  }
+}

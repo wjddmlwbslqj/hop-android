@@ -1,3 +1,6 @@
+import { CHART_PALETTE } from '../../charts/chart-palette';
+import { TABLE_HEADER_STYLE } from '../../core/hop-brand-colors';
+
 export type SlideThemeId = 'clean' | 'executive' | 'midnight' | 'emerald' | 'coral' | 'minimal';
 
 export interface SlideTheme {
@@ -25,21 +28,22 @@ export interface SlideTheme {
 export const SLIDE_THEMES: readonly SlideTheme[] = [
   {
     id: 'clean',
-    nameKo: '오피스 클래식',
-    nameEn: 'Office Classic',
+    nameKo: 'HOP 클래식',
+    nameEn: 'HOP Classic',
     bg: '#FFFFFF',
     surface: '#F8FAFC',
     titleColor: '#0F172A',
     bodyColor: '#334155',
     mutedColor: '#64748B',
-    accent1: '#D24726',
-    accent2: '#2563EB',
-    accent3: '#0F766E',
+    // The default theme IS the shared HOP palette (charts, PPTX accents) and table header look.
+    accent1: CHART_PALETTE[0],
+    accent2: CHART_PALETTE[1],
+    accent3: CHART_PALETTE[2],
     shapeFill: '#EEF2FF',
-    shapeStroke: '#2563EB',
-    tableHeaderBg: '#D24726',
-    tableHeaderText: '#FFFFFF',
-    tableStripeBg: '#FFF7F5',
+    shapeStroke: CHART_PALETTE[0],
+    tableHeaderBg: TABLE_HEADER_STYLE.bg,
+    tableHeaderText: TABLE_HEADER_STYLE.text,
+    tableStripeBg: '#F5F8FE',
     headingFont: '맑은 고딕',
     bodyFont: '맑은 고딕',
   },
@@ -79,7 +83,7 @@ export const SLIDE_THEMES: readonly SlideTheme[] = [
     accent3: '#34D399',
     shapeFill: '#1E293B',
     shapeStroke: '#38BDF8',
-    tableHeaderBg: '#0284C7',
+    tableHeaderBg: '#0369A1',
     tableHeaderText: '#FFFFFF',
     tableStripeBg: '#1E293B',
     headingFont: '맑은 고딕',
@@ -137,7 +141,7 @@ export const SLIDE_THEMES: readonly SlideTheme[] = [
     mutedColor: '#71717A',
     accent1: '#18181B',
     accent2: '#52525B',
-    accent3: '#D24726',
+    accent3: CHART_PALETTE[1],
     shapeFill: '#F4F4F5',
     shapeStroke: '#52525B',
     tableHeaderBg: '#27272A',

@@ -1,5 +1,7 @@
 import type { AstNode } from './formula-parser';
 import { dateToExcelSerial, excelSerialToDate, formatCellValue } from './number-format';
+import { roundDecimal } from './rounding';
+import { hasWildcardSyntax, wildcardMatches } from './wildcard-match';
 import { isCellError, type CellErrorCode, type CellValue } from './workbook-model';
 
 export interface FunctionMeta {
@@ -113,6 +115,16 @@ export function toText(val: CellValue): string {
   return String(val);
 }
 
+/**
+ * Cells of a range reference that are missing from its matrix because a whole column / row or a
+ * huge range is read only up to the used area. They are all blank, so blank-counting functions add them back.
+ */
+function blankPadding(arg: AstNode, mat: CellValue[][], ctx: EvalContext): number {
+  const dims = ctx.getRangeDims(arg);
+  if (!dims) return 0;
+  return Math.max(0, dims.rows * dims.cols - mat.length * (mat[0]?.length ?? 0));
+}
+
 function collectArgValues(args: AstNode[], ctx: EvalContext): CellValue[] {
   const out: CellValue[] = [];
   for (const arg of args) {
@@ -179,20 +191,15 @@ export function matchesCriteria(cellVal: CellValue, criteriaVal: CellValue): boo
     }
     const lhsText = toText(cellVal).toLowerCase();
     const rhsText = rhsRaw.toLowerCase();
-    if (op === '=') return lhsText === rhsText;
-    if (op === '<>') return lhsText !== rhsText;
+    const textEqual = hasWildcardSyntax(rhsRaw) ? wildcardMatches(rhsRaw, lhsText) : lhsText === rhsText;
+    if (op === '=') return textEqual;
+    if (op === '<>') return !textEqual;
   }
 
   if (typeof criteriaVal === 'number' && typeof cellVal === 'number') return cellVal === criteriaVal;
   if (typeof criteriaVal === 'boolean' && typeof cellVal === 'boolean') return cellVal === criteriaVal;
   const lhsText = toText(cellVal);
-  if (critStr.includes('*') || critStr.includes('?')) {
-    const escaped = critStr
-      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      .replace(/\*/g, '.*')
-      .replace(/\?/g, '.');
-    return new RegExp(`^${escaped}$`, 'i').test(lhsText);
-  }
+  if (hasWildcardSyntax(critStr)) return wildcardMatches(critStr, lhsText);
   return lhsText.toLowerCase() === critStr.toLowerCase();
 }
 
@@ -238,7 +245,8 @@ function evalCriteriaAggregate(
         }
       }
     }
-    if (mode === 'count') return cnt;
+    // Cells of the range that were cut off (beyond the used area) are blank and count when blanks match.
+    if (mode === 'count') return cnt + (matchesCriteria(null, crit) ? blankPadding(args[0], condMat, ctx) : 0);
     if (mode === 'avg') return cnt === 0 ? err('#DIV/0!') : sum / cnt;
     return sum;
   }
@@ -267,18 +275,14 @@ function evalCriteriaAggregate(
       }
     }
   }
-  if (mode === 'count') return cnt;
+  if (mode === 'count') {
+    const padded = pairs.every((p) => matchesCriteria(null, p.crit)) ? blankPadding(args[pairStart], pairs[0].mat, ctx) : 0;
+    return cnt + padded;
+  }
   if (mode === 'avg') return cnt === 0 ? err('#DIV/0!') : sum / cnt;
   return sum;
 }
 
-function roundDigits(val: number, digits: number, mode: 'nearest' | 'up' | 'down'): number {
-  const factor = 10 ** digits;
-  const scaled = val * factor;
-  if (mode === 'nearest') return Math.round(scaled) / factor;
-  if (mode === 'up') return (val >= 0 ? Math.ceil(scaled) : Math.floor(scaled)) / factor;
-  return (val >= 0 ? Math.floor(scaled) : Math.ceil(scaled)) / factor;
-}
 
 export function evalFunction(rawName: string, args: AstNode[], ctx: EvalContext): CellValue {
   const name = rawName.toUpperCase();
@@ -360,8 +364,19 @@ export function evalFunction(rawName: string, args: AstNode[], ctx: EvalContext)
     }
     case 'COUNTA':
       return collectArgValues(args, ctx).filter((v) => v !== null && v !== '').length;
-    case 'COUNTBLANK':
-      return collectArgValues(args, ctx).filter((v) => v === null || v === '').length;
+    case 'COUNTBLANK': {
+      let blanks = 0;
+      for (const arg of args) {
+        const mat = ctx.resolveRangeMatrix(arg);
+        if (mat) {
+          blanks += mat.reduce((n, line) => n + line.filter((v) => v === null || v === '').length, 0) + blankPadding(arg, mat, ctx);
+        } else {
+          const v = ctx.evalNode(arg);
+          if (v === null || v === '') blanks += 1;
+        }
+      }
+      return blanks;
+    }
 
     case 'LARGE':
     case 'SMALL': {
@@ -391,15 +406,20 @@ export function evalFunction(rawName: string, args: AstNode[], ctx: EvalContext)
       if (args.length === 0) return err('#VALUE!');
       const mats = args.map((a) => ctx.resolveRangeMatrix(a));
       if (mats.some((m) => !m)) return err('#VALUE!');
-      const rows = mats[0]!.length;
-      const cols = mats[0]![0]?.length ?? 0;
-      if (mats.some((m) => m!.length !== rows || (m![0]?.length ?? 0) !== cols)) return err('#VALUE!');
+      const shapes = mats.map((m, i) => {
+        const dims = ctx.getRangeDims(args[i]);
+        return dims ? { rows: dims.rows, cols: dims.cols } : { rows: m!.length, cols: m![0]?.length ?? 0 };
+      });
+      if (shapes.some((s) => s.rows !== shapes[0].rows || s.cols !== shapes[0].cols)) return err('#VALUE!');
+      // Ranges read only up to the used area are shorter than their shape; the rest is blank (0).
+      const rows = Math.max(...mats.map((m) => m!.length));
+      const cols = Math.max(...mats.map((m) => m![0]?.length ?? 0));
       let total = 0;
       for (let r = 0; r < rows; r += 1) {
         for (let c = 0; c < cols; c += 1) {
           let prod = 1;
           for (const m of mats) {
-            const v = m![r][c];
+            const v = m![r]?.[c] ?? null;
             if (isCellError(v)) return v;
             prod *= typeof v === 'number' ? v : 0;
           }
@@ -470,7 +490,7 @@ export function evalFunction(rawName: string, args: AstNode[], ctx: EvalContext)
       const d = args[1] ? toNumber(ctx.evalNode(args[1])) : 0;
       if (n === null || d === null) return err('#VALUE!');
       const mode = name === 'ROUND' ? 'nearest' : name === 'ROUNDUP' ? 'up' : 'down';
-      return roundDigits(n, Math.trunc(d), mode);
+      return roundDecimal(n, d, mode);
     }
     case 'FLOOR':
     case 'CEILING': {
@@ -563,7 +583,7 @@ export function evalFunction(rawName: string, args: AstNode[], ctx: EvalContext)
       const table = ctx.resolveRangeMatrix(args[1]);
       const colIdx = Math.floor(toNumber(ctx.evalNode(args[2])) ?? 0);
       if (!table || colIdx < 1) return err('#VALUE!');
-      if (colIdx > (table[0]?.length ?? 0)) return err('#REF!');
+      if (colIdx > (ctx.getRangeDims(args[1])?.cols ?? table[0]?.length ?? 0)) return err('#REF!');
       const approx = args[3] ? (toBool(ctx.evalNode(args[3])) ?? true) : true;
       if (!approx) {
         for (const row of table) {
@@ -584,12 +604,12 @@ export function evalFunction(rawName: string, args: AstNode[], ctx: EvalContext)
       const table = ctx.resolveRangeMatrix(args[1]);
       const rowIdx = Math.floor(toNumber(ctx.evalNode(args[2])) ?? 0);
       if (!table || rowIdx < 1) return err('#VALUE!');
-      if (rowIdx > table.length) return err('#REF!');
+      if (rowIdx > (ctx.getRangeDims(args[1])?.rows ?? table.length)) return err('#REF!');
       const approx = args[3] ? (toBool(ctx.evalNode(args[3])) ?? true) : true;
       const header = table[0] ?? [];
       if (!approx) {
         for (let c = 0; c < header.length; c += 1) {
-          if (compareLookupValues(header[c] ?? null, key) === 0) return table[rowIdx - 1][c] ?? 0;
+          if (compareLookupValues(header[c] ?? null, key) === 0) return table[rowIdx - 1]?.[c] ?? 0;
         }
         return err('#N/A');
       }
@@ -597,7 +617,7 @@ export function evalFunction(rawName: string, args: AstNode[], ctx: EvalContext)
       for (let c = 0; c < header.length; c += 1) {
         if (compareLookupValues(header[c] ?? null, key) <= 0) bestCol = c;
       }
-      return bestCol >= 0 ? (table[rowIdx - 1][bestCol] ?? 0) : err('#N/A');
+      return bestCol >= 0 ? (table[rowIdx - 1]?.[bestCol] ?? 0) : err('#N/A');
     }
     case 'XLOOKUP': {
       if (args.length < 3) return err('#VALUE!');
@@ -619,8 +639,9 @@ export function evalFunction(rawName: string, args: AstNode[], ctx: EvalContext)
       if (!mat) return err('#VALUE!');
       const r = Math.floor(toNumber(ctx.evalNode(args[1])) ?? 1);
       const c = args[2] ? Math.floor(toNumber(ctx.evalNode(args[2])) ?? 1) : 1;
-      if (r < 1 || c < 1 || r > mat.length || c > (mat[0]?.length ?? 0)) return err('#REF!');
-      return mat[r - 1][c - 1] ?? 0;
+      const dims = ctx.getRangeDims(args[0]);
+      if (r < 1 || c < 1 || r > (dims?.rows ?? mat.length) || c > (dims?.cols ?? (mat[0]?.length ?? 0))) return err('#REF!');
+      return mat[r - 1]?.[c - 1] ?? 0;
     }
     case 'MATCH': {
       if (args.length < 2) return err('#VALUE!');

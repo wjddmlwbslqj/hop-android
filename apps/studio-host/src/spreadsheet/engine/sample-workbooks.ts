@@ -1,3 +1,4 @@
+import { HOP_APP_ACCENT, TABLE_HEADER_STYLE } from '../../core/hop-brand-colors';
 import { recalculateWorkbook } from './calc-engine';
 import { parseUserInput } from './number-format';
 import {
@@ -29,16 +30,16 @@ function put(
 
 const HDR_STYLE: CellStyle = {
   bold: true,
-  bg: '#107C41',
+  bg: HOP_APP_ACCENT.sheet,
   color: '#FFFFFF',
   hAlign: 'center',
 };
 
 const SUB_HDR: CellStyle = {
   bold: true,
-  bg: '#E8F5E9',
-  color: '#0F5132',
-  borders: { bottom: { style: 'thin', color: '#107C41' } },
+  bg: TABLE_HEADER_STYLE.bg,
+  color: TABLE_HEADER_STYLE.text,
+  borders: { bottom: { style: 'thin', color: HOP_APP_ACCENT.sheet } },
 };
 
 const TOTAL_ROW: CellStyle = {
@@ -66,7 +67,7 @@ export function createSampleWorkbook(id: SampleWorkbookId, lang: 'ko' | 'en' = '
     put(s1, 0, 0, isEn ? 'Q1-Q4 Product Sales Dashboard' : '분기별 제품 매출 현황', {
       bold: true,
       fontSizePt: 13,
-      color: '#107C41',
+      color: HOP_APP_ACCENT.sheet,
     });
     const cur = isEn ? '$#,##0' : '₩#,##0';
     const headers = isEn

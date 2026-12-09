@@ -4,7 +4,7 @@
 
 const catalog = {
   "hop.menu.newWindow": "New Window",
-  "hop.menu.newDocx": "New Word (DOCX)",
+  "hop.menu.newDocx": "New DOCX Document",
   "hop.menu.saveAsDocx": "Save as DOCX...",
   "hop.menu.saveAsHwp": "Save as HWP...",
   "hop.menu.saveAsHwpx": "Save as HWPX...",
@@ -80,13 +80,13 @@ const catalog = {
   "hop.hf.header": "Header",
   "hop.hf.footer": "Footer",
   "hop.home.title": "Pick up where you left off",
-  "hop.home.subtitle": "Open an HWP/HWPX or Word (DOCX) document, create a new one, or drop a file here to start.",
+  "hop.home.subtitle": "Open an HWP/HWPX or DOCX document, create a new one, or drop a file here to start.",
   "hop.home.openTitle": "Open Document",
   "hop.home.openDescription": "Choose an HWP / DOCX file",
   "hop.home.newTitle": "New HWP Document",
   "hop.home.newDescription": "Create a blank HWP document",
   "hop.home.newDocxTitle": "New DOCX Document",
-  "hop.home.newDocxDescription": "Create a Word document with Ribbon UI",
+  "hop.home.newDocxDescription": "Create a DOCX document with the ribbon UI",
   "hop.home.previous": "Previous",
   "hop.home.next": "Next",
   "hop.home.dropHint": "You can also drag a file into this window to open it.",
@@ -118,7 +118,7 @@ const catalog = {
   "hop.save.filterHwpHwpx": "HWP/HWPX documents",
   "hop.save.filterHwp": "HWP documents",
   "hop.save.filterHwpx": "HWPX documents",
-  "hop.save.filterDocx": "Word documents (DOCX)",
+  "hop.save.filterDocx": "DOCX documents",
   "hop.save.filterPdf": "PDF documents",
   "hop.save.encryptedInPlace": "Saving an encrypted document in place is not supported yet. Use Save As to save it as an HWP file without a password.",
   "hop.save.hwpxInPlace": "Saving HWPX files in place is not safely supported yet. Use Save As to save an HWP file.",
@@ -142,7 +142,7 @@ const catalog = {
   "hop.window.untitledDocx": "Document.docx",
   "hop.format.badgeHwp": "HWP",
   "hop.format.badgeHwpx": "HWPX",
-  "hop.format.badgeDocx": "Word DOCX",
+  "hop.format.badgeDocx": "DOCX",
   "hop.wordRibbon.tabHome": "Home",
   "hop.wordRibbon.tabInsert": "Insert",
   "hop.wordRibbon.tabLayout": "Layout",
@@ -187,8 +187,8 @@ const catalog = {
   "hop.headings.empty": "No headings found. Apply Heading styles or turn on Auto-Detected Headings.",
   "hop.format.clearFormatting": "Clear Formatting",
   "hop.format.changeCase": "Change Case",
-  "hop.format.growFont": "Increase Font Size (Word Steps)",
-  "hop.format.shrinkFont": "Decrease Font Size (Word Steps)",
+  "hop.format.growFont": "Increase Font Size (Step Sizes)",
+  "hop.format.shrinkFont": "Decrease Font Size (Step Sizes)",
   "hop.format.subscript": "Subscript",
   "hop.format.superscript": "Superscript",
   "hop.format.selectTextFirst": "Select text before changing case.",
@@ -261,7 +261,7 @@ const catalog = {
   "hop.deck.selectionEmpty": "No pictures, shapes, or tables on this page.",
   "hop.deck.cannotArrange": "Selected object order cannot be changed.",
   "hop.deck.noPagesToExport": "No pages to export.",
-  "hop.deck.exportedImages": "Exported {count} page image(s): {fileName}",
+  "hop.deck.exportedImages": "Exported page images ({count}): {fileName}",
   "hop.sheet.title": "Spreadsheets",
   "hop.sheet.newActionTitle": "New Spreadsheet",
   "hop.sheet.newActionDesc": "XLSX, 65+ formulas, charts & filters",
@@ -416,4 +416,8 @@ const catalog = {
   "hop.slides.insertedToDoc": "Inserted slide into document.",
 } as const;
 
-export default catalog;
+// 기능별 카탈로그(`./features/*.ts`)를 합친다. 기능을 더할 때는 이 파일 대신 새 파일을 만든다.
+const features = import.meta.glob<{ en: Record<string, string> }>('./features/*.ts', { eager: true });
+const merged: Record<string, string> = Object.assign({}, catalog, ...Object.values(features).map((module) => module.en));
+
+export default merged;

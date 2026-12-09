@@ -1338,7 +1338,7 @@ describe('TauriBridge', () => {
     const savedDocx = await bridge.saveDocumentAsFormatFromCommand('docx');
     expect(saveMock).toHaveBeenNthCalledWith(1, {
       defaultPath: 'draft.docx',
-      filters: [{ name: 'Word 문서 (DOCX)', extensions: ['docx'] }],
+      filters: [{ name: 'DOCX 문서', extensions: ['docx'] }],
     });
     expect(savedDocx?.format).toBe('docx');
     expect(bridge.getSourceFormat()).toBe('docx');

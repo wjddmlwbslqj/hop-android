@@ -66,4 +66,42 @@ describe('mountClipboardSync', () => {
     expect(dialogInput.preventDefault).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves Ctrl+C/X/V inside the diagram canvas pane to the pane (also on Android)', () => {
+    const dispatch = vi.fn();
+    mountClipboardSync({} as HTMLElement, {}, { dispatch } as never);
+    const pane = { ...fakeElement('DIV'), closest: (selector: string) => (selector === '.hop-dc-pane' ? {} : null) } as unknown as HTMLElement;
+    for (const key of ['c', 'x', 'v']) {
+      const event = keyEvent(key, pane);
+      handler!(event as unknown as KeyboardEvent);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('leaves Ctrl+C/X/V alone while the sheet or slide workspace is on screen (Android too)', () => {
+    for (const mode of ['spreadsheet', 'presentation'] as const) {
+      const dispatch = vi.fn();
+      const textarea = fakeElement('TEXTAREA');
+      mountClipboardSync({} as HTMLElement, { textarea }, { dispatch } as never, () => mode);
+      for (const key of ['c', 'x', 'v']) {
+        // the focus can still sit on the hidden document input when the workspace switched
+        for (const target of [textarea, fakeElement('DIV')]) {
+          const event = keyEvent(key, target);
+          handler!(event as unknown as KeyboardEvent);
+          expect(event.preventDefault).not.toHaveBeenCalled();
+          expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+        }
+      }
+      expect(dispatch).not.toHaveBeenCalled();
+    }
+  });
+
+  it('still routes the keys in the document workspace', () => {
+    const dispatch = vi.fn();
+    const textarea = fakeElement('TEXTAREA');
+    mountClipboardSync({} as HTMLElement, { textarea }, { dispatch } as never, () => 'document');
+    handler!(keyEvent('v', textarea) as unknown as KeyboardEvent);
+    expect(dispatch).toHaveBeenCalledWith('edit:paste');
+  });
 });

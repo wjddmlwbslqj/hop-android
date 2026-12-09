@@ -1,0 +1,130 @@
+/* Slide find / replace bar (top of the canvas column) and the match highlights drawn on the stage. */
+
+.hop-sf-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  background: var(--ui-surface-muted, #f8fafc);
+  border-bottom: 1px solid var(--ui-border, #e2e8f0);
+}
+.hop-sf-bar[hidden] { display: none; }
+.hop-sf-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.hop-sf-replace-row[hidden] { display: none; }
+
+.hop-sf-input {
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 340px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid var(--ui-border-strong, #cbd5e1);
+  border-radius: 5px;
+  background: var(--ui-surface, #ffffff);
+  color: inherit;
+  font-size: 13px;
+}
+.hop-sf-input:focus { outline: none; border-color: var(--sl-accent, var(--hop-slide-accent)); }
+.hop-sf-bar.is-empty .hop-sf-find-input { border-color: #dc2626; }
+
+.hop-sf-toggle {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.hop-sf-toggle:hover { background: rgba(100, 116, 139, 0.12); background: color-mix(in srgb, var(--sl-accent, var(--hop-slide-accent)) 12%, transparent); }
+
+.hop-sf-btn {
+  flex: 0 0 auto;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ui-border-strong, #cbd5e1);
+  border-radius: 6px;
+  background: var(--ui-surface, #ffffff);
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hop-sf-btn:hover { background: var(--ui-surface-muted, #f1f5f9); }
+
+.hop-sf-counter {
+  flex: 0 0 auto;
+  min-width: 56px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-muted, #64748b);
+  white-space: nowrap;
+}
+.hop-sf-bar.is-empty .hop-sf-counter { color: #dc2626; }
+
+.hop-sf-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 32px; }
+.hop-sf-scopes { display: inline-flex; gap: 0; }
+.hop-sf-chip {
+  border: 1px solid var(--ui-border-strong, #cbd5e1);
+  background: var(--ui-surface, #ffffff);
+  color: inherit;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hop-sf-scopes .hop-sf-chip { border-radius: 0; margin-left: -1px; }
+.hop-sf-scopes .hop-sf-chip:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
+.hop-sf-scopes .hop-sf-chip:last-child { border-radius: 0 999px 999px 0; }
+.hop-sf-chip.is-on { background: var(--sl-accent-solid, var(--hop-slide-accent-solid)); border-color: var(--sl-accent-solid, var(--hop-slide-accent-solid)); color: #ffffff; }
+
+.hop-sf-where {
+  min-height: 14px;
+  padding-left: 32px;
+  font-size: 11px;
+  color: var(--ui-text-secondary, #475569);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hop-sf-where[hidden] { display: none; }
+
+/* Matches on the stage */
+::highlight(hop-slide-find) { background-color: rgba(250, 204, 21, 0.55); color: inherit; }
+::highlight(hop-slide-find-active) { background-color: rgba(249, 115, 22, 0.8); color: #111827; }
+.hop-sl-el.has-find-hit { outline: 2px dashed rgba(245, 158, 11, 0.95); outline-offset: 3px; }
+.hop-sl-el.is-find-active { outline: 3px solid #f97316; outline-offset: 3px; }
+.hop-sl-table .has-find-hit-cell { box-shadow: inset 0 0 0 2px rgba(245, 158, 11, 0.95); background-color: rgba(250, 204, 21, 0.3) !important; }
+.hop-sl-table .is-find-active-cell { box-shadow: inset 0 0 0 3px #f97316; background-color: rgba(249, 115, 22, 0.35) !important; }
+
+.is-find-flash { animation: hop-sf-flash 0.9s ease-out 1; }
+@keyframes hop-sf-flash {
+  0% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.85); }
+  100% { box-shadow: 0 0 0 18px rgba(249, 115, 22, 0); }
+}
+.hop-sl-notes-bar.is-find-flash { outline: 2px solid #f97316; outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .is-find-flash { animation: none; }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .hop-sf-bar { padding: 6px 8px; }
+  .hop-sf-input { flex: 1 1 130px; max-width: none; min-height: 34px; font-size: 14px; }
+  .hop-sf-btn { min-height: 34px; min-width: 34px; }
+  .hop-sf-toggle { height: 34px; width: 34px; }
+  .hop-sf-chip { min-height: 34px; padding: 3px 11px; }
+  /* one scrollable row of options instead of a wrapped block: keeps the canvas tall on a phone */
+  .hop-sf-opts { padding-left: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .hop-sf-opts::-webkit-scrollbar { display: none; }
+  .hop-sf-chip, .hop-sf-scopes { flex: 0 0 auto; }
+  .hop-sf-where { padding-left: 0; }
+}

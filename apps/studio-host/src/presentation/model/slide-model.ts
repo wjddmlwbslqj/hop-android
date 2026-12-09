@@ -1,3 +1,4 @@
+import { t } from '../../hop-i18n';
 import { getSlideTheme, type SlideTheme, type SlideThemeId } from './themes';
 
 export type SlideAspectRatio = '16:9' | '4:3';
@@ -6,7 +7,13 @@ export type SlideTransitionType = 'none' | 'fade' | 'push' | 'wipe' | 'zoom' | '
 export type ElementAnimationEffect = 'none' | 'appear' | 'fadeIn' | 'flyIn' | 'zoomIn';
 export type TextAlign = 'left' | 'center' | 'right';
 export type VerticalAlign = 'top' | 'middle' | 'bottom';
-export type SlideChartType = 'column' | 'bar' | 'line' | 'pie';
+/** `column` = vertical bars, `bar` = horizontal bars (UI labels: 세로 막대 / 가로 막대). */
+export type SlideChartType = 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
+
+/** Pie and doughnut charts draw (and are written for) the first series only. */
+export function isCircularChartType(type: SlideChartType): boolean {
+  return type === 'pie' || type === 'doughnut';
+}
 
 export type ShapePreset =
   | 'rect'
@@ -39,6 +46,11 @@ export interface TextParagraph {
   align?: TextAlign;
   bullet?: 'none' | 'bullet' | 'number';
   lineHeight?: number;
+  /**
+   * Outline / indent level (0 = top level, max 8). Absent means 0. Written to PPTX as `lvl` +
+   * `marL`/`indent` and read back; renderers that do not know it simply show a flat list.
+   */
+  level?: number;
 }
 
 export interface SlideTableCell {
@@ -113,6 +125,9 @@ export interface TableElement extends SlideElementBase {
   stripedRows?: boolean;
 }
 
+/** How the series of a column / bar / line / area chart combine (absent = `clustered`); pie / doughnut ignore it. */
+export type SlideChartGrouping = 'clustered' | 'stacked' | 'percentStacked';
+
 export interface ChartElement extends SlideElementBase {
   kind: 'chart';
   chartType: SlideChartType;
@@ -120,6 +135,11 @@ export interface ChartElement extends SlideElementBase {
   categories: string[];
   series: SlideChartSeries[];
   showLegend: boolean;
+  /** Stacking read from / written to the PPTX chart part (`c:grouping`); absent = clustered. */
+  grouping?: SlideChartGrouping;
+  /** `c:gapWidth` (0..500) / `c:overlap` (-100..100) of a bar chart, kept so a re-save does not change the spacing. */
+  gapWidth?: number;
+  overlap?: number;
 }
 
 export type SlideElement = TextElement | ShapeElement | ImageElement | TableElement | ChartElement;
@@ -234,13 +254,13 @@ export function createTextElement(
       align: opts.align ?? 'left',
       bullet: opts.bullet ?? 'none',
       lineHeight: 1.25,
-      runs: [{ text: opts.text ?? '텍스트를 입력하세요', fontSize, fontFamily: '맑은 고딕', bold: Boolean(opts.bold), color: opts.color ?? '#1E293B' }],
+      runs: [{ text: opts.text ?? t('hop.brandingLeaks.textPlaceholder'), fontSize, fontFamily: '맑은 고딕', bold: Boolean(opts.bold), color: opts.color ?? '#1E293B' }],
     },
   ];
   return {
     kind: 'text',
     id: opts.id ?? createId('txt'),
-    name: opts.name ?? '텍스트 상자',
+    name: opts.name ?? t('hop.brandingLeaks.nameTextBox'),
     x: opts.x ?? 80,
     y: opts.y ?? 140,
     w: opts.w ?? 360,
@@ -260,13 +280,13 @@ export function createTextElement(
 export function createShapeElement(
   preset: ShapePreset,
   theme: SlideTheme,
-  opts: Partial<ShapeElement> & { text?: string } = {},
+  opts: Partial<ShapeElement> & { text?: string; textColor?: string } = {},
 ): ShapeElement {
   const isLine = preset === 'line' || preset === 'arrowLine';
   return {
     kind: 'shape',
     id: opts.id ?? createId('shp'),
-    name: opts.name ?? `도형 (${preset})`,
+    name: opts.name ?? t('hop.brandingLeaks.nameShape', { preset }),
     preset,
     x: opts.x ?? 180,
     y: opts.y ?? 160,
@@ -283,7 +303,7 @@ export function createShapeElement(
     shadow: opts.shadow ?? false,
     verticalAlign: opts.verticalAlign ?? 'middle',
     paragraphs: opts.paragraphs ?? (opts.text
-      ? [{ align: 'center', bullet: 'none', lineHeight: 1.2, runs: [{ text: opts.text, fontSize: 16, fontFamily: theme.bodyFont, bold: true, color: '#FFFFFF' }] }]
+      ? [{ align: 'center', bullet: 'none', lineHeight: 1.2, runs: [{ text: opts.text, fontSize: 16, fontFamily: theme.bodyFont, bold: true, color: opts.textColor ?? '#FFFFFF' }] }]
       : []),
   };
 }
@@ -296,7 +316,7 @@ export function createImageElement(
   return {
     kind: 'image',
     id: opts.id ?? createId('img'),
-    name: opts.name ?? '이미지',
+    name: opts.name ?? t('hop.brandingLeaks.nameImage'),
     dataUrl,
     mime,
     x: opts.x ?? 140,
@@ -313,12 +333,21 @@ export function createImageElement(
   };
 }
 
+/** Content of a table inserted without data (follows the UI language). */
+function defaultTableRows(): string[][] {
+  return [
+    [t('hop.slides.colHeader'), t('hop.brandingLeaks.tableHeaderValue'), t('hop.brandingLeaks.tableHeaderNote')],
+    [t('hop.brandingLeaks.tableQuarter1'), '120', t('hop.brandingLeaks.tableStatusDone')],
+    [t('hop.brandingLeaks.tableQuarter2'), '155', t('hop.brandingLeaks.tableStatusProgress')],
+  ];
+}
+
 export function createTableElement(
   rowsData: string[][],
   theme: SlideTheme,
   opts: Partial<TableElement> = {},
 ): TableElement {
-  const safeRows = rowsData.length ? rowsData : [['항목', '수치', '비고'], ['1분기', '120', '완료'], ['2분기', '155', '진행']];
+  const safeRows = rowsData.length ? rowsData : defaultTableRows();
   const cols = Math.max(1, ...safeRows.map((r) => r.length));
   const totalW = opts.w ?? 560;
   const colW = Math.round(totalW / cols);
@@ -335,7 +364,7 @@ export function createTableElement(
   return {
     kind: 'table',
     id: opts.id ?? createId('tbl'),
-    name: opts.name ?? '표',
+    name: opts.name ?? t('hop.brandingLeaks.nameTable'),
     x: opts.x ?? 120,
     y: opts.y ?? 150,
     w: totalW,
@@ -355,7 +384,8 @@ export function createTableElement(
 export function createChartElement(
   chartType: SlideChartType,
   theme: SlideTheme,
-  lang: 'ko' | 'en' = 'ko',
+  /** the UI language of the default texts (no default: an English UI must never get Korean names, jr-06) */
+  lang: 'ko' | 'en',
   opts: Partial<ChartElement> = {},
 ): ChartElement {
   return {
@@ -370,6 +400,9 @@ export function createChartElement(
       { name: lang === 'ko' ? '실적' : 'Actual', color: theme.accent2, values: [132, 160, 185, 228] },
     ],
     showLegend: opts.showLegend ?? true,
+    ...(opts.grouping && opts.grouping !== 'clustered' ? { grouping: opts.grouping } : {}),
+    ...(opts.gapWidth !== undefined ? { gapWidth: opts.gapWidth } : {}),
+    ...(opts.overlap !== undefined ? { overlap: opts.overlap } : {}),
     x: opts.x ?? 120,
     y: opts.y ?? 130,
     w: opts.w ?? 460,
@@ -384,7 +417,7 @@ export function createChartElement(
 export function createSlideFromLayout(
   layout: SlideLayoutKind,
   theme: SlideTheme,
-  lang: 'ko' | 'en' = 'ko',
+  lang: 'ko' | 'en',
   widthPt = 960,
   heightPt = 540,
 ): Slide {
@@ -395,7 +428,7 @@ export function createSlideFromLayout(
 
   if (layout === 'title') {
     elements.push(
-      createShapeElement('rect', theme, { x: 0, y: 0, w: widthPt, h: 12, fill: theme.accent1, stroke: 'none', strokeWidth: 0, zIndex: 1, name: '상단 강조선' }),
+      createShapeElement('rect', theme, { x: 0, y: 0, w: widthPt, h: 12, fill: theme.accent1, stroke: 'none', strokeWidth: 0, zIndex: 1, name: t('hop.brandingLeaks.nameAccentBar') }),
       createTextElement({
         x: mx, y: Math.round(heightPt * 0.30), w: cw, h: 86, zIndex: 2, name: ko ? '제목' : 'Title',
         paragraphs: [{ align: 'center', bullet: 'none', runs: [{ text: ko ? '프레젠테이션 제목을 입력하세요' : 'Presentation Title', fontSize: 40, fontFamily: theme.headingFont, bold: true, color: theme.titleColor }] }],
@@ -451,7 +484,7 @@ export function createSlideFromLayout(
         paragraphs: [
           { align: 'left', bullet: 'bullet', runs: [{ text: ko ? '첫 번째 항목을 클릭하여 편집하세요.' : 'Click to edit the first bullet point.', fontSize: 20, fontFamily: theme.bodyFont, color: theme.bodyColor }] },
           { align: 'left', bullet: 'bullet', runs: [{ text: ko ? '도형·표·차트·이미지를 자유롭게 배치할 수 있습니다.' : 'Add shapes, tables, charts, or images.', fontSize: 20, fontFamily: theme.bodyFont, color: theme.bodyColor }] },
-          { align: 'left', bullet: 'bullet', runs: [{ text: ko ? '완성된 슬라이드는 PPTX로 저장해 파워포인트에서 열 수 있습니다.' : 'Export to standard PPTX for Microsoft PowerPoint.', fontSize: 20, fontFamily: theme.bodyFont, color: theme.bodyColor }] },
+          { align: 'left', bullet: 'bullet', runs: [{ text: ko ? '완성된 슬라이드는 PPTX로 저장해 다른 프레젠테이션 앱에서도 열 수 있습니다.' : 'Save as standard PPTX to open it in other presentation apps.', fontSize: 20, fontFamily: theme.bodyFont, color: theme.bodyColor }] },
         ],
       }),
     );
@@ -468,7 +501,7 @@ export function createSlideFromLayout(
   };
 }
 
-export function createBlankDeck(lang: 'ko' | 'en' = 'ko', title?: string): PresentationDeck {
+export function createBlankDeck(lang: 'ko' | 'en', title?: string): PresentationDeck {
   const theme = getSlideTheme('clean');
   const dims = aspectDimensionsPt('16:9');
   return {

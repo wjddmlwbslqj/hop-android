@@ -47,7 +47,7 @@ const hopShortcuts: [ShortcutDef, string][] = [
   [{ key: 'F6' }, 'format:style-dialog'],
   [{ key: 'F7' }, 'file:page-setup'],
   [{ key: 'F10', alt: true }, 'insert:symbols'],
-  // WordCraft 명령 검색 및 서식 단축키
+  // 명령 검색(Tell Me) 및 서식 단축키
   [{ key: 'k', code: 'KeyK', ctrl: true }, 'tools:tell-me'],
   [{ key: 'ㅏ', code: 'KeyK', ctrl: true }, 'tools:tell-me'],
   [{ key: 'q', code: 'KeyQ', alt: true }, 'tools:tell-me'],

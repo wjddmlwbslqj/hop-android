@@ -1,4 +1,4 @@
-/* DeckCraft presentation, slide sorter, selection pane, themes, and grid guides */
+/* Presentation tools, slide sorter, selection pane, themes, and grid guides */
 
 #studio-root[data-deck-theme] #scroll-container canvas.page-canvas {
   box-shadow: 0 0 0 2px var(--hop-page-theme-tint, transparent), 0 4px 18px rgba(0, 0, 0, 0.14);
@@ -72,7 +72,7 @@
 
 .hop-theme-card.is-selected {
   border-color: var(--hop-accent, #2563eb);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hop-accent, #2563eb) 25%, transparent);
+  box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.25); box-shadow: 0 0 0 2px color-mix(in srgb, var(--hop-accent, #2563eb) 25%, transparent);
 }
 
 .hop-theme-swatch {
@@ -415,7 +415,7 @@
 
 .hop-sp-item.is-selected {
   border-color: var(--hop-accent, #2563eb);
-  background: color-mix(in srgb, var(--hop-accent, #2563eb) 10%, var(--ui-surface, #ffffff));
+  background: var(--ui-surface, #ffffff); background: color-mix(in srgb, var(--hop-accent, #2563eb) 10%, var(--ui-surface, #ffffff));
 }
 
 .hop-sp-item-name { font-weight: 600; }

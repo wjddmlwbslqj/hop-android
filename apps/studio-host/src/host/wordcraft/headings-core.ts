@@ -15,6 +15,8 @@ export interface HeadingsWasmLike {
   getParagraphLength(sec: number, para: number): number;
   getTextRange(sec: number, para: number, start: number, count: number): string;
   getCharPropertiesAt?(sec: number, para: number, offset: number): unknown;
+  /** Paragraph properties (JSON); `headType` tells list items (Bullet / Number) from plain paragraphs. */
+  getParaPropertiesAt?(sec: number, para: number): unknown;
 }
 
 const NUMBERED_SECTION_RE =
@@ -32,11 +34,26 @@ function parseJsonValue<T>(raw: unknown, fallback: T): T {
   return raw as T;
 }
 
+// A bullet glyph or dash typed in front of the text: the line is a list item, not a heading.
+const LEADING_LIST_GLYPH_RE = /^(?:[•◦▪▫●○■□◆◇▶▷►‣⁃·※✓✔➢➤➔→]|[-–—*+]\s)/;
+const LIST_HEAD_TYPES = new Set(['Bullet', 'Number']);
+
+/** The engine says this paragraph is a bullet / numbered list item. Unreadable paragraphs are plain ones. */
+function isListItem(doc: HeadingsWasmLike, sec: number, para: number): boolean {
+  try {
+    const props = parseJsonValue<{ headType?: unknown }>(doc.getParaPropertiesAt?.(sec, para), {});
+    return typeof props.headType === 'string' && LIST_HEAD_TYPES.has(props.headType);
+  } catch {
+    return false;
+  }
+}
+
 function classifyHeading(
   text: string,
   fontSizeHu: number,
   bold: boolean,
   autoDetect: boolean,
+  isListed: () => boolean = () => false,
 ): { level: 1 | 2 | 3; autoDetected: boolean } | null {
   if (!text || text.length > 140) return null;
 
@@ -58,7 +75,9 @@ function classifyHeading(
   if (NUMBERED_SECTION_RE.test(text) && text.length <= 80 && !/[.?!다요]$/.test(text)) {
     return { level: 2, autoDetected: true };
   }
-  if (bold && text.length <= 64 && !/[.?!다요]$/.test(text) && !/^[-*•]\s/.test(text)) {
+  // Bold + short is only a guess: a bold bullet / numbered item ("Price: low") is a list item, and the
+  // outline keeps it as a bullet under its heading instead of turning every such item into a slide.
+  if (bold && text.length <= 64 && !/[.?!다요]$/.test(text) && !LEADING_LIST_GLYPH_RE.test(text) && !isListed()) {
     return { level: 3, autoDetected: true };
   }
   return null;
@@ -89,7 +108,7 @@ export function extractDocumentHeadings(
       );
       const fontSizeHu = Number(props.fontSize ?? 1100);
       const bold = props.bold === true;
-      const match = classifyHeading(text, fontSizeHu, bold, autoDetect);
+      const match = classifyHeading(text, fontSizeHu, bold, autoDetect, () => isListItem(doc, sec, para));
       if (!match) continue;
 
       headings.push({

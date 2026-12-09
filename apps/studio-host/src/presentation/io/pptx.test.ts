@@ -141,12 +141,14 @@ describe('Strict ECMA-376 PPTX & legacy PPT codecs', () => {
       'sldSz',
       'notesSz',
       'defaultTextStyle',
+      // the HOP marker (theme identity) is the schema's last child, so other readers ignore it
+      'extLst',
     ]);
     const sldIds = childElements(presRoot.children.find((c) => typeof c !== 'string' && c.local === 'sldIdLst') as never, 'sldId');
     expect(sldIds.every((n) => Number(n.attrs.id) >= 256)).toBe(true);
 
     const slide1Root = parseXml(new TextDecoder().decode(entries.get('ppt/slides/slide1.xml')!));
-    expect(childElements(slide1Root).map((c) => c.local)).toEqual(['cSld', 'clrMapOvr', 'transition']);
+    expect(childElements(slide1Root).map((c) => c.local)).toEqual(['cSld', 'clrMapOvr', 'transition', 'extLst']);
 
     // Re-read exported PPTX and verify round-trip of slides, chart, table, image, transition & notes
     const restored = await readPptxBytes(pptxBytes, 'pitch.pptx');

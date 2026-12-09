@@ -1,0 +1,241 @@
+/*
+ * Shared side sheet (table + chart data sheet).
+ * Pane chrome, toolbar, grid and cards base rules live in spreadsheet.css (`.hop-ts-*`, `.hop-sh-*`);
+ * this file adds the generic body slot, status line, chart settings/preview, phone tabs and the
+ * container-agnostic phone layout. Colors come from CSS variables so a dark theme only has to
+ * redefine `--ui-*` (or the `--ss-*` aliases below).
+ */
+.hop-ts-pane {
+  --ss-surface: var(--ui-surface, var(--hop-surface));
+  --ss-surface-muted: var(--ui-surface-muted, var(--hop-surface-muted));
+  --ss-border: var(--ui-border, var(--hop-border));
+  --ss-border-strong: var(--ui-border-strong, var(--hop-border-strong));
+  --ss-chart-bg: #ffffff;
+  /* plain tints first (WebView < 111 has no color-mix(); a custom property holding one would fail at use) */
+  --ss-info-bg: rgba(100, 116, 139, 0.1);
+  --ss-error: var(--hop-danger);
+  --ss-error-bg: rgba(220, 38, 38, 0.12);
+  --ss-warn: var(--hop-warn);
+  --ss-warn-bg: rgba(245, 158, 11, 0.16);
+  --ss-ok: var(--sh-accent, var(--hop-sheet-accent));
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  .hop-ts-pane {
+    --ss-info-bg: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 10%, var(--ss-surface));
+    --ss-error-bg: color-mix(in srgb, #dc2626 12%, var(--ss-surface));
+    --ss-warn-bg: color-mix(in srgb, #f59e0b 16%, var(--ss-surface));
+  }
+}
+
+.hop-ts-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.hop-ts-table-body,
+.hop-ts-chart-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Header: the title gives way (ellipsis) before the buttons are pushed out of the pane. */
+.hop-ts-header { gap: 6px; }
+.hop-ts-title-wrap { flex: 1 1 auto; }
+.hop-ts-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hop-ts-dim-badge { flex: 0 0 auto; }
+.hop-ts-header-actions { flex: 0 0 auto; }
+
+/* Toolbar items keep their size and the bar scrolls instead (color inputs collapsed to slivers otherwise). */
+.hop-ts-toolbar > * { flex: 0 0 auto; }
+.hop-ts-toolbar .hop-sh-color { min-width: 24px; }
+
+.hop-ts-resizer:hover { background: rgba(100, 116, 139, 0.28); background: color-mix(in srgb, var(--sh-accent, var(--hop-sheet-accent)) 28%, transparent); }
+.hop-ts-pane[data-ts-busy="true"] { cursor: progress; }
+.hop-ts-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.hop-ts-btn:focus-visible,
+.hop-ts-close:focus-visible,
+.hop-ts-radio:focus-visible,
+.hop-ts-tab:focus-visible {
+  outline: 2px solid var(--sh-accent, var(--hop-sheet-accent));
+  outline-offset: 2px;
+}
+
+/* Status line (apply kept the pane open, errors) */
+.hop-ts-status {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--ss-border);
+  background: var(--ss-info-bg);
+}
+.hop-ts-status[hidden] { display: none; }
+.hop-ts-status[data-tone="error"] { background: var(--ss-error-bg); color: var(--ss-error); }
+.hop-ts-status[data-tone="ok"] { color: var(--ss-ok); }
+
+/* Chart settings */
+.hop-ts-chart-panel {
+  min-height: 0;
+}
+
+.hop-ts-chart-preview-panel {
+  flex: 0 0 auto;
+  max-height: 60%;
+  overflow: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 1px solid var(--ss-border);
+}
+
+.hop-ts-chart-sheet-panel {
+  flex: 1 1 0;
+  min-height: 190px;
+}
+
+.hop-ts-chart-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hop-ts-chart-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.hop-ts-chart-row > .hop-ts-field { flex: 1 1 160px; }
+.hop-ts-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hop-ts-field-label { font-size: 11px; font-weight: 700; opacity: 0.72; }
+
+.hop-ts-text-input {
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--ss-border-strong);
+  border-radius: 7px;
+  background: var(--ss-surface);
+  color: inherit;
+  font-size: 13px;
+}
+
+.hop-ts-radios { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.hop-ts-radio {
+  border: 1px solid var(--ss-border-strong);
+  background: var(--ss-surface);
+  color: inherit;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hop-ts-radio.is-active {
+  background: var(--sh-accent-solid, var(--hop-sheet-accent-solid));
+  border-color: var(--sh-accent-solid, var(--hop-sheet-accent-solid));
+  color: #ffffff;
+}
+
+.hop-ts-hint { margin: 0; font-size: 11px; line-height: 1.4; opacity: 0.75; }
+
+/* Preview */
+.hop-ts-preview { display: flex; flex-direction: column; gap: 6px; }
+
+.hop-ts-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-height: 215px;
+  overflow: hidden;
+  border: 1px solid var(--ss-border);
+  border-radius: 10px;
+  background: var(--ss-chart-bg);
+  color: #0f172a;
+}
+
+.hop-ts-preview-stage > svg { display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; }
+.hop-ts-preview-empty { margin: 0; padding: 16px; font-size: 12px; text-align: center; opacity: 0.7; }
+
+.hop-ts-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.hop-ts-issues:empty { display: none; }
+.hop-ts-issues > li {
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  background: var(--ss-warn-bg);
+  color: var(--ss-warn);
+}
+.hop-ts-issues > li[data-blocking="true"] { background: var(--ss-error-bg); color: var(--ss-error); }
+
+/* Phone tabs (sheet / preview). Hidden on wider layouts: the preview sits above the sheet there. */
+.hop-ts-tabs { display: none; }
+
+.hop-ts-tab {
+  flex: 1 1 0;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hop-ts-tab.is-active,
+.hop-ts-chart-body[data-ts-tab="sheet"] .hop-ts-tab[data-ts-tab-button="sheet"],
+.hop-ts-chart-body[data-ts-tab="preview"] .hop-ts-tab[data-ts-tab-button="preview"] {
+  border-bottom-color: var(--sh-accent, var(--hop-sheet-accent));
+  color: var(--sh-accent, var(--hop-sheet-accent));
+}
+
+@media (pointer: coarse) {
+  .hop-ts-btn,
+  .hop-ts-radio { min-height: 40px; }
+  .hop-ts-close { width: 40px; height: 40px; }
+  .hop-ts-text-input { min-height: 40px; }
+}
+
+/* Phone layout for any container that hosts a side sheet (the document row is also covered by spreadsheet.css). */
+@media (max-width: 760px) {
+  [data-side-sheet-open="true"] { flex-direction: column; }
+
+  [data-side-sheet-open="true"] > .hop-ts-pane {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0;
+    flex: 0 0 72%;
+    border-left: 0;
+    border-top: 2px solid var(--sh-accent, var(--hop-sheet-accent));
+  }
+
+  /* The pane needs room for toolbar + formula bar + grid + keypad: shorter keys leave rows for the grid. */
+  .hop-ts-pane .hop-sh-kp-key { height: 32px; }
+  .hop-ts-pane .hop-sh-keypad { padding: 5px 8px; gap: 4px; }
+  .hop-ts-pane .hop-ts-btn { padding: 4px 8px; }
+  .hop-ts-pane[data-ts-mode="chart"] .hop-ts-dim-badge { display: none; }
+
+  .hop-ts-tabs {
+    flex: 0 0 auto;
+    display: flex;
+    border-bottom: 1px solid var(--ss-border);
+    background: var(--ss-surface-muted);
+  }
+
+  .hop-ts-chart-preview-panel { max-height: none; flex: 1 1 auto; border-bottom: 0; }
+  .hop-ts-chart-sheet-panel { min-height: 0; flex: 1 1 auto; }
+  .hop-ts-chart-body[data-ts-tab="sheet"] > .hop-ts-chart-preview-panel { display: none; }
+  .hop-ts-chart-body[data-ts-tab="preview"] > .hop-ts-chart-sheet-panel { display: none; }
+  .hop-ts-preview-stage { max-height: 40vh; }
+}

@@ -232,7 +232,7 @@ describe('document-format-mode & Word Ribbon UI switching', () => {
     controller.setEnabled(true);
     expect(studioRoot.dataset.docFormat).toBe('docx');
     expect(studioRoot.dataset.uiMode).toBe('word');
-    expect(controller.badgeElement?.textContent).toBe('Word DOCX');
+    expect(controller.badgeElement?.textContent).toBe('DOCX');
     expect(eventBus.emit).toHaveBeenCalledWith('document-format-changed', { format: 'docx', uiMode: 'word' });
 
     const ribbon = controller.ribbonElement as unknown as FakeEl;
@@ -244,23 +244,15 @@ describe('document-format-mode & Word Ribbon UI switching', () => {
 
     const narrowMarginBtn = ribbon.querySelector('[data-word-margin="narrow"]')!;
     narrowMarginBtn.dispatchEvent({ type: 'click', preventDefault() {} });
-    expect(setPageDef).toHaveBeenCalledWith(0, expect.objectContaining({
-      marginTop: 3600,
-      marginBottom: 3600,
-      marginLeft: 3600,
-      marginRight: 3600,
-    }));
+    // Margin presets run through the shared `page:margin-*` command (host/wordcraft/style-presets.ts),
+    // which the Hangul toolbar also uses; the payload itself is covered by style-presets*.test.ts.
+    expect(dispatcher.dispatch).toHaveBeenCalledWith('page:margin-narrow', expect.any(Object));
+    expect(setPageDef).not.toHaveBeenCalled();
 
     const homeTab = ribbon.querySelector('[data-ribbon-tab="home"]')!;
     homeTab.dispatchEvent({ type: 'click', preventDefault() {} });
     ribbon.querySelector('[data-word-style="h1"]')!.dispatchEvent({ type: 'click', preventDefault() {} });
-    expect(eventBus.emit).toHaveBeenCalledWith('format-char', {
-      fontSize: 2000,
-      bold: true,
-      italic: false,
-      textColor: '#1B365D',
-      fontId: 4,
-    });
+    expect(dispatcher.dispatch).toHaveBeenCalledWith('format:style-h1', expect.any(Object));
 
     const fontSelect = ribbon.querySelector('.hop-wr-font-select')!;
     fontSelect.value = 'Calibri';

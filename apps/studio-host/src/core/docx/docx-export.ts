@@ -1,11 +1,14 @@
+import { buildAppPropertiesXml } from '../ooxml/app-properties';
 import { escapeXml, stripIllegalXmlChars } from './xml';
 import { writeZipEntries, type ZipEntryInput } from './zip';
+import { EMU_PER_HWP, TWIP_TO_HWP, imageExtensionFromTarget } from './docx-model';
 import {
-  EMU_PER_HWP,
-  TWIP_TO_HWP,
-  hexToHighlightName,
-  imageExtensionFromTarget,
-} from './docx-model';
+  normalizeSixHexUpper,
+  parseJsonValue,
+  serializeCellRuns,
+  serializeParagraphRuns,
+  type PictureSlot,
+} from './docx-export-runs';
 
 export interface DocxExportWasm {
   doc?: DocxExportNativeDoc;
@@ -21,6 +24,7 @@ export interface DocxExportWasm {
   getPageDef(sec: number): unknown;
   getPageControlLayout(page: number): unknown;
   getPageCaretStarts?(): unknown;
+  getControlTextPositions?(sec: number, para: number): unknown;
   getPictureProperties(sec: number, para: number, ci: number): unknown;
   getControlImageData(sec: number, para: number, cellPathJson: string, ci: number): Uint8Array;
   getControlImageMime(sec: number, para: number, cellPathJson: string, ci: number): string;
@@ -51,18 +55,6 @@ interface LayoutControl {
   headerFooter?: unknown;
 }
 
-function parseJsonValue<T>(raw: unknown, fallback: T): T {
-  if (raw === undefined || raw === null) return fallback;
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw) as T;
-    } catch {
-      return fallback;
-    }
-  }
-  return raw as T;
-}
-
 interface DocxExportState {
   usesNumbering: boolean;
 }
@@ -75,12 +67,6 @@ function sourceDocOf(wasm: DocxExportWasm): DocxExportNativeDoc {
   return candidate.borrowDocumentHandle?.() ?? candidate.doc ?? wasm;
 }
 
-function normalizeSixHexUpper(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const cleaned = value.trim().replace(/^#/, '');
-  return /^[0-9a-fA-F]{6}$/.test(cleaned) ? cleaned.toUpperCase() : null;
-}
-
 function ooxmlAlignment(val: unknown): string | null {
   const lower = String(val ?? '').toLowerCase();
   if (lower === 'center') return 'center';
@@ -88,52 +74,6 @@ function ooxmlAlignment(val: unknown): string | null {
   if (lower === 'justify' || lower === 'distribute' || lower === 'split') return 'both';
   if (lower === 'left') return 'left';
   return null;
-}
-
-function serializeRunProps(props: Record<string, unknown>): string {
-  // ECMA-376 CT_RPr element order:
-  // rFonts -> b/bCs -> i/iCs -> strike -> color -> sz/szCs -> highlight -> u -> vertAlign
-  const parts: string[] = [];
-  const font = typeof props.fontFamily === 'string' && props.fontFamily.trim() ? props.fontFamily.trim() : null;
-  if (font) {
-    const escaped = escapeXml(font);
-    parts.push(`<w:rFonts w:ascii="${escaped}" w:hAnsi="${escaped}" w:eastAsia="${escaped}" w:cs="${escaped}"/>`);
-  }
-  if (props.bold === true) parts.push('<w:b/><w:bCs/>');
-  if (props.italic === true) parts.push('<w:i/><w:iCs/>');
-  if (props.strikethrough === true) parts.push('<w:strike/>');
-
-  const color = normalizeSixHexUpper(props.textColor);
-  if (color && color !== '000000') {
-    parts.push(`<w:color w:val="${color}"/>`);
-  }
-  const fontSize = Number(props.fontSize ?? 0);
-  if (fontSize > 0) {
-    const halfPt = Math.max(2, Math.round(fontSize / 50));
-    parts.push(`<w:sz w:val="${halfPt}"/><w:szCs w:val="${halfPt}"/>`);
-  }
-  const hlHex = typeof props.shadeColor === 'string' ? props.shadeColor : '';
-  const hlName = hlHex ? hexToHighlightName(hlHex) : null;
-  if (hlName) parts.push(`<w:highlight w:val="${hlName}"/>`);
-  if (props.underline === true) parts.push('<w:u w:val="single"/>');
-  if (props.superscript === true) parts.push('<w:vertAlign w:val="superscript"/>');
-  else if (props.subscript === true) parts.push('<w:vertAlign w:val="subscript"/>');
-
-  return parts.length > 0 ? `<w:rPr>${parts.join('')}</w:rPr>` : '';
-}
-
-function serializeTextRun(text: string, props: Record<string, unknown>): string {
-  const clean = stripIllegalXmlChars(text.replace(/[\u0000-\u0008\u000b-\u001f\ufffc]/g, ''));
-  if (!clean) return '';
-  const rPr = serializeRunProps(props);
-  const segments = clean.split('\t');
-  const inner = segments
-    .map((seg, idx) => {
-      const tXml = seg ? `<w:t xml:space="preserve">${escapeXml(seg)}</w:t>` : '';
-      return idx === 0 ? tXml : `<w:tab/>${tXml}`;
-    })
-    .join('');
-  return `<w:r>${rPr}${inner}</w:r>`;
 }
 
 function serializeParaProps(
@@ -190,69 +130,39 @@ function serializeParaProps(
   return parts.length > 0 ? `<w:pPr>${parts.join('')}</w:pPr>` : '';
 }
 
-function serializeImageRun(asset: MediaAsset, widthHu: number, heightHu: number, docPrId: number): string {
+/** Attribute-safe text: newlines survive XML attribute-value normalisation only as character references. */
+function escapeAttribute(text: string): string {
+  return escapeXml(text.replace(/\r\n?/g, '\n')).replace(/\n/g, '&#10;').replace(/\t/g, '&#9;');
+}
+
+/**
+ * `description` is the picture's alt text. HOP stores the re-edit spec of slide/diagram/chart images
+ * there (graphic-spec-codec), so it must reach `wp:docPr@descr`, which the importer reads back.
+ */
+function serializeImageRun(
+  asset: MediaAsset,
+  widthHu: number,
+  heightHu: number,
+  docPrId: number,
+  description = '',
+): string {
   const cx = Math.max(91440, Math.round(widthHu * EMU_PER_HWP));
   const cy = Math.max(91440, Math.round(heightHu * EMU_PER_HWP));
+  const descr = description ? ` descr="${escapeAttribute(description)}"` : '';
   return [
     '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">',
     `<wp:extent cx="${cx}" cy="${cy}"/>`,
     '<wp:effectExtent l="0" t="0" r="0" b="0"/>',
-    `<wp:docPr id="${docPrId}" name="${escapeXml(asset.fileName)}"/>`,
+    `<wp:docPr id="${docPrId}" name="${escapeXml(asset.fileName)}"${descr}/>`,
     '<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>',
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">',
     '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">',
     '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">',
-    `<pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(asset.fileName)}"/><pic:cNvPicPr/></pic:nvPicPr>`,
+    `<pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(asset.fileName)}"${descr}/><pic:cNvPicPr/></pic:nvPicPr>`,
     `<pic:blipFill><a:blip r:embed="${asset.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`,
     `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>`,
     '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>',
   ].join('');
-}
-
-function serializeCellRuns(
-  doc: DocxExportNativeDoc,
-  sec: number,
-  para: number,
-  ci: number,
-  cellIdx: number,
-  cellPara: number,
-  text: string,
-): string {
-  if (!text) return '';
-  if (typeof doc.getCellCharPropertiesAt !== 'function') {
-    return serializeTextRun(text, {});
-  }
-  if (text.length > 512) {
-    const props = parseJsonValue<Record<string, unknown>>(
-      doc.getCellCharPropertiesAt(sec, para, ci, cellIdx, cellPara, 0),
-      {},
-    );
-    return serializeTextRun(text, props);
-  }
-
-  let out = '';
-  let runStart = 0;
-  let runProps = parseJsonValue<Record<string, unknown>>(
-    doc.getCellCharPropertiesAt(sec, para, ci, cellIdx, cellPara, 0),
-    {},
-  );
-  let runSig = serializeRunProps(runProps);
-
-  for (let offset = 1; offset < text.length; offset += 1) {
-    const nextProps = parseJsonValue<Record<string, unknown>>(
-      doc.getCellCharPropertiesAt(sec, para, ci, cellIdx, cellPara, offset),
-      {},
-    );
-    const nextSig = serializeRunProps(nextProps);
-    if (nextSig !== runSig) {
-      out += serializeTextRun(text.slice(runStart, offset), runProps);
-      runStart = offset;
-      runProps = nextProps;
-      runSig = nextSig;
-    }
-  }
-  out += serializeTextRun(text.slice(runStart), runProps);
-  return out;
 }
 
 function serializeTable(
@@ -392,7 +302,16 @@ function serializeTable(
           {},
         );
         const pPr = serializeParaProps(paraProps, null, false, exportState);
-        const rXml = serializeCellRuns(doc, sec, para, ci, slot.cellIdx, p, text);
+        const rXml = serializeCellRuns(
+          text,
+          typeof doc.getCellCharPropertiesAt === 'function'
+            ? (offset) =>
+                parseJsonValue<Record<string, unknown>>(
+                  doc.getCellCharPropertiesAt!(sec, para, ci, slot.cellIdx, p, offset),
+                  {},
+                )
+            : undefined,
+        );
         pXmls.push(`<w:p>${pPr}${rXml}</w:p>`);
       }
       tcXmls.push(`<w:tc>${tcPr}${pXmls.join('')}</w:tc>`);
@@ -505,12 +424,7 @@ function buildCorePropsXml(): string {
 }
 
 function buildAppPropsXml(): string {
-  return (
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">' +
-    '<Application>HOP</Application>' +
-    '</Properties>'
-  );
+  return buildAppPropertiesXml();
 }
 
 export async function exportWasmToDocx(wasm: DocxExportWasm): Promise<Uint8Array> {
@@ -585,43 +499,38 @@ export async function exportWasmToDocx(wasm: DocxExportWasm): Promise<Uint8Array
           null,
         );
         const pPr = serializeParaProps(paraProps, shapeSet, pageStarts.has(`${sec}:${para}`), exportState);
-        const runsXml: string[] = [];
-
-        if (len > 0) {
-          const runs = parseJsonValue<Array<{ startOffset: number; endOffset: number }>>(
-            doc.getCharShapeRuns(sec, para, 0, len),
-            [{ startOffset: 0, endOffset: len }],
-          );
-          for (const run of runs) {
-            const slice = text.slice(run.startOffset, run.endOffset);
-            if (!slice) continue;
-            const charProps = parseJsonValue<Record<string, unknown>>(
-              doc.getCharPropertiesAt(sec, para, run.startOffset),
-              {},
-            );
-            runsXml.push(serializeTextRun(slice, charProps));
-          }
-        }
-
+        const textPositions = parseJsonValue<number[]>(doc.getControlTextPositions?.(sec, para), []);
+        const pictures: PictureSlot[] = [];
         for (const imgCtrl of images) {
           const ci = imgCtrl.controlIdx!;
           const imgBytes = doc.getControlImageData(sec, para, '[]', ci);
-          if (imgBytes && imgBytes.byteLength > 0) {
-            const mime = doc.getControlImageMime(sec, para, '[]', ci) || 'image/png';
-            const ext = imageExtensionFromTarget(mime);
-            const rId = `rIdImg${mediaAssets.length + 1}`;
-            const fileName = `image${mediaAssets.length + 1}.${ext}`;
-            const picProps = parseJsonValue<Record<string, unknown>>(
-              doc.getPictureProperties(sec, para, ci),
-              {},
-            );
-            const widthHu = Number(picProps.width ?? 15000);
-            const heightHu = Number(picProps.height ?? 10000);
-            const asset: MediaAsset = { rId, fileName, ext, bytes: imgBytes };
-            mediaAssets.push(asset);
-            runsXml.push(serializeImageRun(asset, widthHu, heightHu, docPrId++));
-          }
+          if (!imgBytes || imgBytes.byteLength === 0) continue;
+          const mime = doc.getControlImageMime(sec, para, '[]', ci) || 'image/png';
+          const ext = imageExtensionFromTarget(mime);
+          const rId = `rIdImg${mediaAssets.length + 1}`;
+          const fileName = `image${mediaAssets.length + 1}.${ext}`;
+          const picProps = parseJsonValue<Record<string, unknown>>(doc.getPictureProperties(sec, para, ci), {});
+          const widthHu = Number(picProps.width ?? 15000);
+          const heightHu = Number(picProps.height ?? 10000);
+          const asset: MediaAsset = { rId, fileName, ext, bytes: imgBytes };
+          mediaAssets.push(asset);
+          const description = typeof picProps.description === 'string' ? picProps.description : '';
+          const position = typeof textPositions[ci] === 'number' ? textPositions[ci] : len;
+          pictures.push({ position, xml: serializeImageRun(asset, widthHu, heightHu, docPrId++, description) });
         }
+
+        const runs =
+          len > 0
+            ? parseJsonValue<Array<{ startOffset: number; endOffset: number }>>(doc.getCharShapeRuns(sec, para, 0, len), [
+                { startOffset: 0, endOffset: len },
+              ])
+            : [];
+        const runsXml = serializeParagraphRuns(
+          text,
+          runs,
+          (run) => parseJsonValue<Record<string, unknown>>(doc.getCharPropertiesAt(sec, para, run.startOffset), {}),
+          pictures,
+        );
         bodyBlocks.push(`<w:p>${pPr}${runsXml.join('')}</w:p>`);
       }
 

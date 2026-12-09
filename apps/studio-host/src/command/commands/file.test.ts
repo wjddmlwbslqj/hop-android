@@ -199,7 +199,7 @@ describe('file command desktop overrides', () => {
     expect(command('file:save-as-hwp').label).toBe('HWP로 저장...');
     expect(command('file:save-as-hwpx').label).toBe('HWPX로 저장...');
     expect(command('file:save-as-docx').label).toBe('DOCX로 저장...');
-    expect(command('file:new-docx').label).toBe('새 Word(DOCX) 문서');
+    expect(command('file:new-docx').label).toBe('새 DOCX 문서');
   });
 
   it('opens a selected recent document through the desktop bridge', async () => {

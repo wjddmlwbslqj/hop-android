@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { readZipEntries } from '../../core/docx/zip';
 import { createBlankDocument, createBridgeLike, loadRhwp } from '../../test-support/real-rhwp';
-import { DECKCRAFT_THEMES } from './deckcraft-themes';
+import { DESIGN_THEMES } from './deckcraft-themes';
 import { buildSlidesZip } from './export-images';
 import { computeAlignOffset } from './selection-pane';
 import { clampSlideIndex, formatPresenterElapsed, loadSpeakerNotes, saveSpeakerNotes } from './slideshow';
 
-describe('DeckCraft features', () => {
+describe('Design theme and slide features', () => {
   it('provides 8 distinct themes with Korean and English labels and fonts', () => {
-    expect(DECKCRAFT_THEMES).toHaveLength(8);
-    const ids = new Set(DECKCRAFT_THEMES.map((item) => item.id));
+    expect(DESIGN_THEMES).toHaveLength(8);
+    const ids = new Set(DESIGN_THEMES.map((item) => item.id));
     expect(ids.size).toBe(8);
-    for (const theme of DECKCRAFT_THEMES) {
+    for (const theme of DESIGN_THEMES) {
       expect(theme.nameKo.length).toBeGreaterThan(0);
       expect(theme.nameEn.length).toBeGreaterThan(0);
       expect(theme.accent).toMatch(/^#[0-9a-f]{6}$/i);

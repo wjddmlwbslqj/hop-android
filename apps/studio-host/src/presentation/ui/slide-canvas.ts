@@ -1,12 +1,10 @@
 import { t } from '../../hop-i18n';
 import {
-  type ChartElement,
   paragraphsToPlainText,
   plainTextToParagraphs,
   type PresentationDeck,
   type ShapeElement,
   type Slide,
-  type SlideChartType,
   type SlideElement,
   type TableElement,
   type TextElement,
@@ -14,18 +12,36 @@ import {
 } from '../model/slide-model';
 import { getSlideTheme } from '../model/themes';
 import { renderChartSvg, renderShapeSvg } from './slide-shapes-svg';
+import { beginCellEdit, tableCellAt, type TableCellRef } from './slide-table-cell-edit';
 
 export interface SlideCanvasCallbacks {
   onSelect(elId: string | null): void;
   onBeforeMutate(): void;
   onMutated(structural?: boolean): void;
+  /** double-click / F2 on a table or chart: open it in the side sheet (`cell` = the double-clicked table cell) */
+  onEditTable?(elId: string, cell?: { row: number; col: number }): void;
+  onEditChart?(elId: string): void;
+  /** an element was pressed: `true` consumes the press (an armed format painter applied itself) and starts no drag */
+  onToolPointer?(elId: string, ev: PointerEvent): boolean;
+}
+
+export interface SlideCanvasOptions {
+  /** prefix for generated SVG ids; must be unique per canvas instance living in the same document (default 'main') */
+  uidPrefix?: string;
 }
 
 export interface SlideCanvasController {
   element: HTMLElement;
   render(deck: PresentationDeck, slide: Slide, selectedId: string | null, showGrid: boolean, zoomScale?: number): void;
+  /** mark elements of the CURRENT slide as selected and draw the selection box (handles only for a single id) without re-rendering */
+  setSelection(ids: readonly string[]): void;
+  /** text / shape: inline text editor; table: the last clicked cell in place; chart: opens it in the side sheet */
   startInlineEdit(elId: string): void;
-  openChartEditor(el: ChartElement): void;
+  /**
+   * Commit the open inline text editor (its text is saved as one history step) and return a function that re-opens it
+   * on the same element with the caret at the end; null when no editor is open. Call it before a mutation re-renders.
+   */
+  suspendInlineEdit(): (() => void) | null;
   destroy(): void;
 }
 
@@ -79,6 +95,8 @@ export function renderStaticSlideDom(
     onPointerDownEl?: (e: PointerEvent, el: SlideElement) => void;
     onDblClickEl?: (el: SlideElement) => void;
     onCommitTableCell?: (tbl: TableElement, rIdx: number, cIdx: number, nextVal: string) => void;
+    /** plain double-click on a cell (Shift+double-click edits the cell in place) */
+    onEditTable?: (tbl: TableElement, rIdx: number, cIdx: number) => void;
   },
 ): void {
   const theme = getSlideTheme(deck.themeId);
@@ -148,20 +166,11 @@ export function renderStaticSlideDom(
           if (options?.interactive) {
             td.addEventListener('dblclick', (ev) => {
               ev.stopPropagation();
-              const inp = document.createElement('input');
-              inp.type = 'text';
-              inp.className = 'hop-sl-cell-input';
-              inp.value = cell.text;
-              td.innerHTML = '';
-              td.appendChild(inp);
-              inp.focus();
-              inp.select();
-              const finish = () => options.onCommitTableCell?.(el, rIdx, cIdx, inp.value);
-              inp.addEventListener('blur', finish, { once: true });
-              inp.addEventListener('keydown', (ke) => {
-                if (ke.key === 'Enter') inp.blur();
-                if (ke.key === 'Escape') { inp.value = cell.text; inp.blur(); }
-              });
+              if (!ev.shiftKey && options.onEditTable) {
+                options.onEditTable(el, rIdx, cIdx);
+                return;
+              }
+              beginCellEdit(td, cell.text, (value) => options.onCommitTableCell?.(el, rIdx, cIdx, value));
             });
           }
           tr.appendChild(td);
@@ -185,7 +194,8 @@ export function renderStaticSlideDom(
   }
 }
 
-export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasController {
+export function createSlideCanvas(cb: SlideCanvasCallbacks, canvasOptions: SlideCanvasOptions = {}): SlideCanvasController {
+  const uidPrefix = canvasOptions.uidPrefix ?? 'main';
   const viewport = document.createElement('div');
   viewport.className = 'hop-sl-canvas-viewport';
 
@@ -210,9 +220,10 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
 
   let currentDeck: PresentationDeck | null = null;
   let currentSlide: Slide | null = null;
-  let currentSelectedId: string | null = null;
+  let selectedIds: string[] = [];
   let currentScale = 1;
   let editingId: string | null = null;
+  let commitOpenEditor: (() => void) | null = null;
 
   const updateScale = (deck: PresentationDeck, userZoom = 1) => {
     const vw = Math.max(280, viewport.clientWidth - 28);
@@ -231,9 +242,14 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
 
   const renderHandles = () => {
     overlay.innerHTML = '';
-    if (!currentSlide || !currentSelectedId || editingId) return;
-    const el = currentSlide.elements.find((item) => item.id === currentSelectedId);
-    if (!el) return;
+    if (!currentSlide || selectedIds.length === 0 || editingId) return;
+    for (const id of selectedIds) {
+      const el = currentSlide.elements.find((item) => item.id === id);
+      if (el) overlay.appendChild(buildSelectionBox(el, selectedIds.length === 1));
+    }
+  };
+
+  const buildSelectionBox = (el: SlideElement, withHandles: boolean): HTMLElement => {
     const box = document.createElement('div');
     box.className = 'hop-sl-sel-box';
     box.style.left = `${el.x}px`;
@@ -241,6 +257,7 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
     box.style.width = `${el.w}px`;
     box.style.height = `${el.h}px`;
     if (el.rotation) box.style.transform = `rotate(${el.rotation}deg)`;
+    if (!withHandles) return box;
 
     for (const dir of HANDLES) {
       const h = document.createElement('div');
@@ -255,7 +272,18 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
     rotH.title = t('hop.slides.rotate');
     rotH.addEventListener('pointerdown', (e) => startDrag(e, el, 'rotate'));
     box.appendChild(rotH);
-    overlay.appendChild(box);
+    return box;
+  };
+
+  /** Toggle `.is-selected` on the existing nodes and redraw the overlay; the stage DOM is NOT rebuilt (keeps dblclick/drag alive). */
+  const applySelection = (ids: readonly string[]) => {
+    selectedIds = [...ids];
+    for (const node of Array.from(stage.children)) {
+      if (node instanceof HTMLElement && node.dataset.slElId !== undefined) {
+        node.classList.toggle('is-selected', selectedIds.includes(node.dataset.slElId));
+      }
+    }
+    renderHandles();
   };
 
   const startDrag = (
@@ -267,6 +295,7 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
     if (!currentDeck || !currentSlide || el.locked || editingId === el.id) return;
     e.stopPropagation();
     e.preventDefault();
+    if (selectedIds.length !== 1 || selectedIds[0] !== el.id) applySelection([el.id]);
     cb.onSelect(el.id);
 
     const startX = e.clientX;
@@ -347,7 +376,7 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
     window.addEventListener('pointerup', onUp, { once: true });
   };
 
-  const openInlineTextEditor = (el: TextElement | ShapeElement) => {
+  const openInlineTextEditor = (el: TextElement | ShapeElement, caretAtEnd = false) => {
     const dom = stage.querySelector<HTMLElement>(`[data-sl-el-id="${el.id}"]`);
     if (!dom) return;
     editingId = el.id;
@@ -362,9 +391,14 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
     ta.style.textAlign = el.paragraphs[0]?.align ?? (el.kind === 'shape' ? 'center' : 'left');
     dom.appendChild(ta);
     ta.focus();
-    ta.select();
+    if (caretAtEnd) ta.setSelectionRange(ta.value.length, ta.value.length);
+    else ta.select();
 
+    let committed = false;
     const commit = () => {
+      if (committed) return;
+      committed = true;
+      commitOpenEditor = null;
       editingId = null;
       const next = ta.value;
       ta.remove();
@@ -376,6 +410,7 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
         cb.onMutated(false);
       }
     };
+    commitOpenEditor = commit;
     ta.addEventListener('blur', commit, { once: true });
     ta.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') ta.blur();
@@ -386,67 +421,36 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
     });
   };
 
-  const openChartEditorModal = (chart: ChartElement) => {
-    document.getElementById('hop-sl-chart-modal')?.remove();
-    const back = document.createElement('div');
-    back.id = 'hop-sl-chart-modal';
-    back.className = 'hop-sl-modal-backdrop';
-    const card = document.createElement('div');
-    card.className = 'hop-sl-modal';
-    const h = document.createElement('h3');
-    h.textContent = t('hop.slides.chartDataTitle');
-    const titleIn = document.createElement('input');
-    titleIn.className = 'hop-sl-modal-input';
-    titleIn.value = chart.title;
-    const typeSel = document.createElement('select');
-    typeSel.className = 'hop-sl-modal-input';
-    for (const ct of ['column', 'bar', 'line', 'pie'] as SlideChartType[]) {
-      const o = document.createElement('option');
-      o.value = ct;
-      o.textContent = ct.toUpperCase();
-      o.selected = ct === chart.chartType;
-      typeSel.appendChild(o);
-    }
-    const catsIn = document.createElement('input');
-    catsIn.className = 'hop-sl-modal-input';
-    catsIn.value = chart.categories.join(', ');
-    const seriesArea = document.createElement('textarea');
-    seriesArea.className = 'hop-sl-modal-area';
-    seriesArea.value = chart.series.map((s) => `${s.name}: ${s.values.join(', ')}`).join('\n');
+  /** Cell of the last pointerdown on a table: F2 edits that one in place (first cell when none was clicked). */
+  let lastCell: TableCellRef | null = null;
+  stage.addEventListener('pointerdown', (e) => {
+    const hit = tableCellAt(e.target);
+    if (hit) lastCell = hit;
+  }, true);
 
-    const actions = document.createElement('div');
-    actions.className = 'hop-sl-modal-actions';
-    const cancelB = document.createElement('button');
-    cancelB.type = 'button';
-    cancelB.className = 'hop-sl-btn';
-    cancelB.textContent = t('hop.deck.exitShow');
-    cancelB.addEventListener('click', () => back.remove());
-    const okB = document.createElement('button');
-    okB.type = 'button';
-    okB.className = 'hop-sl-pill is-primary';
-    okB.textContent = t('hop.slides.apply');
-    okB.addEventListener('click', () => {
+  const editCellInPlace = (tbl: TableElement) => {
+    const at = lastCell?.elId === tbl.id ? lastCell : { elId: tbl.id, row: 0, col: 0 };
+    const cell = tbl.rows[at.row]?.cells[at.col];
+    const dom = stage.querySelector<HTMLElement>(`[data-sl-el-id="${tbl.id}"]`);
+    const td = dom?.querySelectorAll('tr')[at.row]?.children[at.col];
+    if (!cell || !(td instanceof HTMLElement)) return;
+    beginCellEdit(td, cell.text, (value) => commitTableCell(tbl, at.row, at.col, value));
+  };
+
+  const commitTableCell = (tbl: TableElement, rIdx: number, cIdx: number, nextVal: string) => {
+    if (tbl.rows[rIdx]?.cells[cIdx] && tbl.rows[rIdx].cells[cIdx].text !== nextVal) {
       cb.onBeforeMutate();
-      chart.title = titleIn.value.trim();
-      chart.chartType = typeSel.value as SlideChartType;
-      chart.categories = catsIn.value.split(',').map((s) => s.trim()).filter(Boolean);
-      const parsedSeries = seriesArea.value.split(/\r?\n/).map((line, idx) => {
-        const [namePart, valsPart] = line.includes(':') ? line.split(':') : [`계열 ${idx + 1}`, line];
-        const vals = (valsPart ?? '').split(',').map((n) => Number.parseFloat(n.trim()) || 0);
-        return { name: namePart.trim() || `계열 ${idx + 1}`, color: chart.series[idx]?.color ?? '#2563EB', values: vals };
-      }).filter((s) => s.values.length > 0);
-      if (parsedSeries.length) chart.series = parsedSeries;
-      back.remove();
+      tbl.rows[rIdx].cells[cIdx].text = nextVal;
       cb.onMutated(true);
-    });
-    actions.append(cancelB, okB);
-    card.append(h, titleIn, typeSel, catsIn, seriesArea, actions);
-    back.appendChild(card);
-    document.body.appendChild(back);
+    } else {
+      cb.onMutated(false);
+    }
   };
 
   stage.addEventListener('pointerdown', (e) => {
-    if (e.target === stage) cb.onSelect(null);
+    if (e.target !== stage) return;
+    if (selectedIds.length > 0) applySelection([]);
+    cb.onSelect(null);
   });
 
   return {
@@ -454,37 +458,48 @@ export function createSlideCanvas(cb: SlideCanvasCallbacks): SlideCanvasControll
     render(deck, slide, selectedId, showGrid, zoomScale = 1) {
       currentDeck = deck;
       currentSlide = slide;
-      currentSelectedId = selectedId;
+      selectedIds = selectedId ? [selectedId] : [];
       updateScale(deck, zoomScale);
       stage.classList.toggle('is-grid-on', showGrid);
-      renderStaticSlideDom(stage, deck, slide, 'main', {
+      renderStaticSlideDom(stage, deck, slide, uidPrefix, {
         interactive: true,
         selectedId,
-        onPointerDownEl: (ev, el) => startDrag(ev, el, 'move'),
+        onPointerDownEl: (ev, el) => {
+          if (cb.onToolPointer?.(el.id, ev)) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+          }
+          startDrag(ev, el, 'move');
+        },
         onDblClickEl: (el) => {
           if (el.kind === 'text' || el.kind === 'shape') openInlineTextEditor(el);
-          else if (el.kind === 'chart') openChartEditorModal(el);
+          else if (el.kind === 'table') cb.onEditTable?.(el.id);
+          else if (el.kind === 'chart') cb.onEditChart?.(el.id);
         },
-        onCommitTableCell: (tbl, rIdx, cIdx, nextVal) => {
-          if (tbl.rows[rIdx]?.cells[cIdx] && tbl.rows[rIdx].cells[cIdx].text !== nextVal) {
-            cb.onBeforeMutate();
-            tbl.rows[rIdx].cells[cIdx].text = nextVal;
-            cb.onMutated(true);
-          } else {
-            cb.onMutated(false);
-          }
-        },
+        onCommitTableCell: commitTableCell,
+        onEditTable: (tbl, row, col) => cb.onEditTable?.(tbl.id, { row, col }),
       });
       renderHandles();
     },
+    setSelection: applySelection,
     startInlineEdit(elId) {
       const el = currentSlide?.elements.find((x) => x.id === elId);
       if (el && (el.kind === 'text' || el.kind === 'shape')) openInlineTextEditor(el);
-      else if (el && el.kind === 'chart') openChartEditorModal(el);
+      else if (el && el.kind === 'table') editCellInPlace(el);
+      else if (el && el.kind === 'chart') cb.onEditChart?.(el.id);
     },
-    openChartEditor: openChartEditorModal,
+    suspendInlineEdit() {
+      const open = commitOpenEditor;
+      const id = editingId;
+      if (!open || !id) return null;
+      open();
+      return () => {
+        const el = currentSlide?.elements.find((x) => x.id === id);
+        if (el && (el.kind === 'text' || el.kind === 'shape')) openInlineTextEditor(el, true);
+      };
+    },
     destroy() {
-      document.getElementById('hop-sl-chart-modal')?.remove();
       viewport.remove();
     },
   };

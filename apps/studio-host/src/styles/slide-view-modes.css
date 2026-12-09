@@ -1,0 +1,122 @@
+/*
+ * Slide view modes: dark workspace chrome and focus mode.
+ *
+ * Everything is scoped to the slide workspace (`.hop-sl-workspace`) and switched by attributes the slide host sets on
+ * its own root (`data-view-dark`, `data-view-focus`); the only rules outside it hide the app's menu bar while
+ * `#studio-root[data-slide-focus]` is set. Removing the attributes removes every trace: no leftover inline state.
+ */
+
+/* ---- Dark: the neutrals and the slide accents come from the shared scope in hop-tokens.css ---- */
+.hop-sl-workspace[data-view-dark="true"] input,
+.hop-sl-workspace[data-view-dark="true"] select,
+.hop-sl-workspace[data-view-dark="true"] textarea {
+  color: var(--ui-text);
+}
+
+/* Chrome pieces that used fixed light colours */
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-btn.is-active,
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-theme-chip.is-active {
+  background: var(--ui-surface); background: color-mix(in srgb, var(--sl-accent) 24%, var(--ui-surface));
+  color: var(--ui-text);
+}
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-film-add,
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-thumb-card.is-active {
+  background: var(--ui-surface); background: color-mix(in srgb, var(--sl-accent) 16%, var(--ui-surface));
+}
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-mini-btn {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  border-color: var(--ui-border-strong);
+}
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-insp-num,
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-notes-input {
+  background: var(--ui-surface-muted);
+  border-color: var(--ui-border-strong);
+}
+
+/* Slide pages (stage, filmstrip thumbnails, slide sorter) are drawings of the deck theme: they are never recolored,
+   neither by this workspace dark mode nor by the app-wide dark theme. Anything that inherits its ink from the
+   workspace keeps the light-theme ink it has on a light workspace. */
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-stage,
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-thumb-box,
+html[data-theme-effective="dark"] .hop-sl-workspace .hop-sl-stage,
+html[data-theme-effective="dark"] .hop-sl-workspace .hop-sl-thumb-box {
+  color-scheme: light;
+  color: #333333;
+}
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-stage-frame {
+  border-color: var(--ui-border-strong);
+}
+.hop-sl-workspace[data-view-dark="true"] .hop-sl-thumb-box {
+  border-color: var(--ui-border-strong);
+}
+
+/* ---- Focus: ribbon, slide list, inspector, outline and status bar step aside, the slide takes the room ---- */
+.hop-sl-focus-bar {
+  display: none;
+}
+
+.hop-sl-workspace[data-view-focus="true"] .hop-sl-ribbon,
+.hop-sl-workspace[data-view-focus="true"] .hop-sl-filmstrip,
+.hop-sl-workspace[data-view-focus="true"] .hop-sl-inspector,
+.hop-sl-workspace[data-view-focus="true"] .hop-so-panel,
+.hop-sl-workspace[data-view-focus="true"] .hop-sl-statusbar {
+  display: none !important;
+}
+
+#studio-root[data-slide-focus="true"] #menu-bar,
+#studio-root[data-slide-focus="true"] #hop-doc-tabs {
+  display: none !important;
+}
+
+.hop-sl-workspace[data-view-focus="true"] .hop-sl-focus-bar:not([hidden]) {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 3px 8px;
+  background: var(--ui-surface-muted, #f1f5f9);
+  border-bottom: 1px solid var(--ui-border, #e2e8f0);
+}
+
+.hop-sl-focus-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 12px;
+  border: 1px solid var(--ui-border-strong, #cbd5e1);
+  border-radius: 999px;
+  background: var(--ui-surface, #ffffff);
+  color: var(--ui-text, #333333);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hop-sl-focus-exit:hover {
+  background: var(--ui-surface, #ffffff); background: color-mix(in srgb, var(--sl-accent, var(--hop-slide-accent)) 14%, var(--ui-surface, #ffffff));
+}
+
+.hop-sl-focus-exit:focus-visible {
+  outline: 2px solid var(--hop-focus-ring, #4a90d9);
+  outline-offset: 2px;
+}
+
+/* The app-wide focus mode already shows its own exit button. */
+#studio-root[data-focus-mode="true"] .hop-sl-focus-bar {
+  display: none !important;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .hop-sl-focus-exit {
+    min-height: 36px;
+    padding: 4px 14px;
+  }
+  .hop-sl-workspace[data-view-focus="true"] .hop-sl-focus-bar:not([hidden]) {
+    /* keep clear of the notch / gesture area on phones */
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+  }
+}

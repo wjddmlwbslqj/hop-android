@@ -18,11 +18,16 @@ import {
   WORD_REVIEW_COMMANDS,
   WORD_TAB_DEFS,
   WORD_VIEW_COMMANDS,
-  type WordMarginPreset,
-  type WordQuickStylePreset,
   type WordRibbonCommandDef,
   type WordRibbonTabId,
 } from './word-ribbon-config';
+import { marginPresetCommandId, quickStyleCommandId } from './wordcraft/style-presets-core';
+import {
+  updateSectionPageDef,
+  type StylePresetHost,
+  type StylePresetInputHandler,
+  type StylePresetWasm,
+} from './wordcraft/style-presets';
 
 export type { WordRibbonTabId };
 
@@ -188,7 +193,7 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
 
   const fontSelect = doc.createElement('select');
   fontSelect.className = 'sb-combo hop-wr-select hop-wr-font-select';
-  fontSelect.setAttribute('aria-label', 'Word Font');
+  fontSelect.setAttribute('aria-label', t('hop.toolbarParity.ribbonFontAria'));
   const syncFonts = (docFonts?: string[]) => {
     const prev = fontSelect.value;
     fontSelect.replaceChildren();
@@ -217,7 +222,7 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
 
   const sizeSelect = doc.createElement('select');
   sizeSelect.className = 'sb-combo hop-wr-select hop-wr-size-select';
-  sizeSelect.setAttribute('aria-label', 'Word Font Size');
+  sizeSelect.setAttribute('aria-label', t('hop.toolbarParity.ribbonFontSizeAria'));
   for (const pt of WORD_FONT_SIZES) {
     const opt = doc.createElement('option');
     opt.value = String(pt);
@@ -246,8 +251,8 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
   highlightInput.type = 'color';
   highlightInput.className = 'hop-wr-color-input hop-wr-highlight-input';
   highlightInput.value = '#ffff00';
-  highlightInput.title = 'Highlight Color';
-  highlightInput.setAttribute('aria-label', 'Highlight Color');
+  highlightInput.title = t('hop.toolbarParity.ribbonHighlightAria');
+  highlightInput.setAttribute('aria-label', t('hop.toolbarParity.ribbonHighlightAria'));
   highlightInput.addEventListener('change', () => {
     eventBus.emit('format-char', { shadeColor: highlightInput.value } as CharProperties);
   });
@@ -268,26 +273,13 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
     if (val > 0) dispatcher.dispatch('format:line-spacing', { value: val });
   });
 
-  const applyQuickStyle = (preset: WordQuickStylePreset) => {
-    const payload: Partial<CharProperties> = {
-      fontSize: preset.fontSizeHu,
-      bold: preset.bold,
-      italic: false,
-      textColor: preset.textColor,
-    };
-    const fontId = wasm.findOrCreateFontId?.(preset.fontFamily);
-    if (typeof fontId === 'number' && fontId >= 0) payload.fontId = fontId;
-    else payload.fontFamily = preset.fontFamily;
-    eventBus.emit('format-char', payload as CharProperties);
-  };
-
   const styleBtns = WORD_QUICK_STYLES.map((preset) => {
     const btn = doc.createElement('button');
     btn.type = 'button';
     btn.className = `hop-wr-style-chip is-${preset.id}`;
     btn.dataset.wordStyle = preset.id;
     btn.textContent = t(preset.labelKey);
-    bindRibbonTap(btn, () => applyQuickStyle(preset));
+    bindRibbonTap(btn, () => dispatcher.dispatch(quickStyleCommandId(preset.id), { anchorEl: btn }));
     commandButtons.push(btn);
     return btn;
   });
@@ -318,42 +310,17 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
   insertPanel.dataset.ribbonPanel = 'insert';
   insertPanel.append(makeGroup(doc, WORD_INSERT_COMMANDS.map((def) => makeCmdBtn(def, true))));
 
-  const updatePageDef = (mutate: (def: Record<string, unknown>) => Record<string, unknown>) => {
-    const ih = options.getInputHandler?.();
-    const sec = ih?.getCursorPosition?.().sectionIndex ?? 0;
-    const applyOnBridge = (bridge: WordRibbonWasmLike) => {
-      if (typeof bridge.getPageDef !== 'function' || typeof bridge.setPageDef !== 'function') return;
-      const next = mutate({ ...bridge.getPageDef(sec) });
-      bridge.setPageDef(sec, next);
-    };
-    if (ih && typeof ih.executeOperation === 'function') {
-      ih.executeOperation({
-        kind: 'snapshot',
-        operationType: 'pageSetup',
-        operation: (opWasm) => {
-          applyOnBridge(opWasm as unknown as WordRibbonWasmLike);
-          return ih.getCursorPosition?.() ?? { sectionIndex: sec, paragraphIndex: 0, charOffset: 0 };
-        },
-      });
-      return;
-    }
-    applyOnBridge(wasm);
-    eventBus.emit('document-changed');
-    void options.getCanvasView?.()?.loadDocument?.();
-  };
-
-  const applyMarginPreset = (preset: WordMarginPreset) => {
-    updatePageDef((def) => ({
-      ...def,
-      marginTop: preset.topBottomHu,
-      marginBottom: preset.topBottomHu,
-      marginLeft: preset.leftRightHu,
-      marginRight: preset.leftRightHu,
-    }));
+  // Quick styles, margins and orientation share one implementation with the Hangul toolbar
+  // (host/wordcraft/style-presets.ts); the ribbon only supplies the editor handles.
+  const presetHost: StylePresetHost = {
+    wasm: wasm as StylePresetWasm,
+    eventBus,
+    getInputHandler: () => (options.getInputHandler?.() ?? null) as StylePresetInputHandler | null,
+    getCanvasView: options.getCanvasView,
   };
 
   const applyOrientation = (landscape: boolean) => {
-    updatePageDef((def) => ({ ...def, landscape }));
+    updateSectionPageDef(presetHost, (def) => ({ ...def, landscape }));
   };
 
   const marginBtns = WORD_MARGIN_PRESETS.map((preset) => {
@@ -362,7 +329,7 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
     btn.className = 'hop-wr-btn';
     btn.dataset.wordMargin = preset.id;
     btn.textContent = t(preset.labelKey);
-    bindRibbonTap(btn, () => applyMarginPreset(preset));
+    bindRibbonTap(btn, () => dispatcher.dispatch(marginPresetCommandId(preset.id), { anchorEl: btn }));
     commandButtons.push(btn);
     return btn;
   });

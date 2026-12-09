@@ -1,14 +1,13 @@
 import type { CommandDef, CommandDispatcher, CommandRegistry, EditorContext } from '@/upstream/commands';
 import type { EventBus } from '@/upstream/core';
 import { t } from '../../hop-i18n';
-import {
-  TELL_ME_SUGGESTED_IDS,
-  keywordsForCommand,
-  loadRecentTellMeIds,
-  rankTellMeMatches,
-  recordRecentTellMeId,
-  type TellMeEntry,
-} from './tell-me-model';
+import { APP_MODE_CHANGED_EVENT, getAppMode as readAppMode, type AppMode } from '../bridges/app-mode';
+import { collectPaletteEntries } from './tell-me-entries';
+import { restoreFocus, settleFocus } from './tell-me-focus';
+import { loadRecentTellMeIds, recordRecentTellMeId } from './tell-me-model';
+import type { ModeActionProvider, PaletteEntry } from './tell-me-modes';
+import { TELL_ME_REQUEST_EVENT } from './tell-me-request';
+import { createPaletteSession, type PaletteSession } from './tell-me-session';
 
 export const TELL_ME_OPEN_EVENT = 'hop-tell-me-open';
 
@@ -26,6 +25,10 @@ export interface TellMeOptions {
   dispatcher: CommandDispatcher;
   eventBus: EventBus;
   getContext: () => EditorContext;
+  /** Workspace on screen, read each time the palette opens. Default: the `#studio-root[data-app-mode]` attribute. */
+  getAppMode?: () => AppMode;
+  /** Sheet and slide action providers; the hosts they read are created after this mount, so they are read lazily. */
+  providers?: readonly ModeActionProvider[];
 }
 
 export interface TellMeController {
@@ -35,200 +38,91 @@ export interface TellMeController {
   destroy(): void;
 }
 
+interface RunDeps {
+  mode: AppMode;
+  provider: ModeActionProvider | undefined;
+  dispatcher: CommandDispatcher;
+  getMode: () => AppMode;
+  closeAndRestore: (mode: AppMode) => void;
+}
+
+/** Records the pick, closes the palette (focus back to the workspace) and runs it: provider rows over the event bus. */
+function runPaletteEntry(entry: PaletteEntry, deps: RunDeps): void {
+  if (!entry.enabled) return;
+  recordRecentTellMeId(entry.id, deps.mode);
+  deps.closeAndRestore(deps.mode);
+  if (entry.source === 'provider' && deps.provider) deps.provider.run(entry.id);
+  else deps.dispatcher.dispatch(entry.id);
+  settleFocus(deps.getMode());
+}
+
+/** The command (event bus) and the button/other-module request (window event) both open the palette. */
+function listenForOpen(eventBus: EventBus, open: () => void): () => void {
+  const unsub = eventBus.on(TELL_ME_OPEN_EVENT, open);
+  window.addEventListener(TELL_ME_REQUEST_EVENT, open);
+  return () => {
+    unsub?.();
+    window.removeEventListener(TELL_ME_REQUEST_EVENT, open);
+  };
+}
+
 export function mountTellMe(options: TellMeOptions): TellMeController {
   const { registry, dispatcher, eventBus, getContext } = options;
-  let backdropEl: HTMLElement | null = null;
-  let activeIndex = 0;
-
-  const collectEntries = (): { available: TellMeEntry[]; byId: Map<string, TellMeEntry & { enabled: boolean }> } => {
-    const ctx = getContext();
-    const available: TellMeEntry[] = [];
-    const byId = new Map<string, TellMeEntry & { enabled: boolean }>();
-
-    for (const id of registry.getAllIds()) {
-      if (id === 'tools:tell-me') continue;
-      const def = registry.get(id);
-      if (!def) continue;
-      const enabled = def.canExecute ? def.canExecute(ctx) : true;
-      const entry: TellMeEntry & { enabled: boolean } = {
-        id,
-        label: def.label,
-        category: id.split(':')[0] ?? 'general',
-        keywords: keywordsForCommand(id, def.label, def.shortcutLabel),
-        shortcut: def.shortcutLabel,
-        enabled,
-      };
-      byId.set(id, entry);
-      if (enabled) available.push(entry);
-    }
-    return { available, byId };
-  };
+  const getMode = options.getAppMode ?? (() => readAppMode());
+  const providers = options.providers ?? [];
+  let session: PaletteSession | null = null;
+  let returnFocusTo: Element | null = null;
+  let openedMode: AppMode | null = null;
 
   const close = () => {
-    if (!backdropEl) return;
-    backdropEl.remove();
-    backdropEl = null;
+    if (!session) return;
+    session.dispose();
+    session.backdrop.remove();
+    session = null;
   };
 
-  const runEntry = (entry: TellMeEntry) => {
-    recordRecentTellMeId(entry.id);
+  /** Closes the palette and hands the focus back (workspaces only: the document palette never did). */
+  const closeAndRestore = (mode: AppMode) => {
     close();
-    dispatcher.dispatch(entry.id);
+    restoreFocus(mode, returnFocusTo);
+    returnFocusTo = null;
   };
 
   const open = () => {
+    const mode = getMode();
+    openedMode = mode;
+    // Opening it again (Ctrl+K twice, a button while it is open) keeps the element the FIRST opening came from.
+    const priorFocus = session ? returnFocusTo : document.activeElement;
     close();
-    const { available, byId } = collectEntries();
-
-    const backdrop = document.createElement('div');
-    backdrop.id = 'hop-tell-me-backdrop';
-    backdrop.className = 'hop-tm-backdrop';
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) close();
+    returnFocusTo = priorFocus;
+    const { entries, provider } = collectPaletteEntries({ registry, getContext, providers }, mode);
+    session = createPaletteSession({
+      mode,
+      entries,
+      recentIds: () => loadRecentTellMeIds(mode),
+      onRun: (entry) => {
+        if (getMode() !== mode) return close();
+        runPaletteEntry(entry, { mode, provider, dispatcher, getMode, closeAndRestore });
+      },
+      onDismiss: () => closeAndRestore(mode),
     });
-
-    const dialog = document.createElement('div');
-    dialog.id = 'hop-tell-me-dialog';
-    dialog.className = 'hop-tm-dialog';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', t('hop.tellMe.title'));
-
-    const searchRow = document.createElement('div');
-    searchRow.className = 'hop-tm-search-row';
-    const icon = document.createElement('span');
-    icon.className = 'hop-tm-icon';
-    icon.textContent = '🔍';
-    const input = document.createElement('input');
-    input.id = 'hop-tell-me-input';
-    input.type = 'search';
-    input.className = 'hop-tm-input';
-    input.placeholder = t('hop.tellMe.placeholder');
-    input.setAttribute('aria-label', t('hop.tellMe.placeholder'));
-    searchRow.append(icon, input);
-
-    const results = document.createElement('div');
-    results.id = 'hop-tell-me-results';
-    results.className = 'hop-tm-results';
-
-    let visibleEntries: TellMeEntry[] = [];
-
-    const appendSection = (headingText: string, items: TellMeEntry[], rowButtons: HTMLButtonElement[]) => {
-      if (items.length === 0) return;
-      const heading = document.createElement('div');
-      heading.className = 'hop-tm-section';
-      heading.textContent = headingText;
-      results.appendChild(heading);
-
-      for (const item of items) {
-        const idx = visibleEntries.length;
-        visibleEntries.push(item);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `hop-tm-item${idx === activeIndex ? ' is-selected' : ''}`;
-        btn.dataset.cmdId = item.id;
-
-        const left = document.createElement('span');
-        left.className = 'hop-tm-item-label';
-        left.textContent = item.label;
-
-        const right = document.createElement('span');
-        right.className = 'hop-tm-item-meta';
-        right.textContent = item.shortcut ? item.shortcut : item.id;
-
-        btn.append(left, right);
-        btn.addEventListener('click', () => runEntry(item));
-        results.appendChild(btn);
-        rowButtons.push(btn);
-      }
-    };
-
-    const renderList = () => {
-      results.replaceChildren();
-      visibleEntries = [];
-      const rowButtons: HTMLButtonElement[] = [];
-      const q = input.value.trim();
-
-      if (q) {
-        const matches = rankTellMeMatches(q, available).slice(0, 24);
-        if (activeIndex >= matches.length) activeIndex = 0;
-        if (matches.length === 0) {
-          const empty = document.createElement('div');
-          empty.className = 'hop-tm-empty';
-          empty.textContent = t('hop.tellMe.noResults');
-          results.appendChild(empty);
-          return;
-        }
-        appendSection(t('hop.tellMe.results'), matches, rowButtons);
-      } else {
-        const recentEntries = loadRecentTellMeIds()
-          .map((id) => byId.get(id))
-          .filter((e): e is TellMeEntry & { enabled: boolean } => Boolean(e?.enabled));
-        const recentSet = new Set(recentEntries.map((e) => e.id));
-        const suggestedEntries = TELL_ME_SUGGESTED_IDS
-          .filter((id) => !recentSet.has(id))
-          .map((id) => byId.get(id))
-          .filter((e): e is TellMeEntry & { enabled: boolean } => Boolean(e?.enabled));
-
-        const total = recentEntries.length + suggestedEntries.length;
-        if (activeIndex >= total) activeIndex = 0;
-        appendSection(t('hop.tellMe.recent'), recentEntries, rowButtons);
-        appendSection(t('hop.tellMe.suggested'), suggestedEntries, rowButtons);
-      }
-    };
-
-    const syncHighlight = () => {
-      const buttons = results.querySelectorAll<HTMLButtonElement>('.hop-tm-item');
-      buttons.forEach((b, idx) => b.classList.toggle('is-selected', idx === activeIndex));
-      buttons[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
-    };
-
-    input.addEventListener('input', () => {
-      activeIndex = 0;
-      renderList();
-    });
-
-    dialog.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close();
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        if (visibleEntries.length > 0) {
-          activeIndex = (activeIndex + 1) % visibleEntries.length;
-          syncHighlight();
-        }
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (visibleEntries.length > 0) {
-          activeIndex = (activeIndex - 1 + visibleEntries.length) % visibleEntries.length;
-          syncHighlight();
-        }
-      } else if (e.key === 'Enter') {
-        const chosen = visibleEntries[activeIndex];
-        if (chosen) {
-          e.preventDefault();
-          runEntry(chosen);
-        }
-      }
-    });
-
-    renderList();
-    dialog.append(searchRow, results);
-    backdrop.appendChild(dialog);
-    backdropEl = backdrop;
-    document.body.appendChild(backdrop);
-    input.focus();
+    document.body.appendChild(session.backdrop);
+    session.focusInput();
   };
 
-  const unsub = eventBus.on(TELL_ME_OPEN_EVENT, open);
-
+  const stopListening = listenForOpen(eventBus, open);
+  // A palette built for one workspace must not outlive it: its rows would act on a hidden workspace.
+  const onModeChange = () => {
+    if (session && getMode() !== openedMode) close();
+  };
+  window.addEventListener(APP_MODE_CHANGED_EVENT, onModeChange);
   return {
-    isOpen: () => backdropEl !== null,
+    isOpen: () => session !== null,
     open,
     close,
     destroy() {
-      unsub?.();
+      stopListening();
+      window.removeEventListener(APP_MODE_CHANGED_EVENT, onModeChange);
       close();
     },
   };

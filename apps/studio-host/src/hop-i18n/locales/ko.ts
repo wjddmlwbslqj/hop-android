@@ -7,7 +7,7 @@
 
 const catalog = {
   "hop.menu.newWindow": "새 창",
-  "hop.menu.newDocx": "새 Word(DOCX) 문서",
+  "hop.menu.newDocx": "새 DOCX 문서",
   "hop.menu.saveAsDocx": "DOCX로 저장...",
   "hop.menu.saveAsHwp": "HWP로 저장...",
   "hop.menu.saveAsHwpx": "HWPX로 저장...",
@@ -83,13 +83,13 @@ const catalog = {
   "hop.hf.header": "머리말",
   "hop.hf.footer": "꼬리말",
   "hop.home.title": "최근에 작업한 문서를 바로 이어서 열어보세요",
-  "hop.home.subtitle": "HWP/HWPX 또는 Word(DOCX) 문서를 열거나 새 문서를 만들고, 드래그 앤 드롭으로 바로 시작할 수 있습니다.",
+  "hop.home.subtitle": "HWP/HWPX 또는 DOCX 문서를 열거나 새 문서를 만들고, 드래그 앤 드롭으로 바로 시작할 수 있습니다.",
   "hop.home.openTitle": "문서 열기",
   "hop.home.openDescription": "HWP / DOCX 파일 선택",
   "hop.home.newTitle": "새 HWP 문서",
   "hop.home.newDescription": "빈 한글 문서 만들기",
   "hop.home.newDocxTitle": "새 DOCX 문서",
-  "hop.home.newDocxDescription": "Word 리본 UI로 문서 만들기",
+  "hop.home.newDocxDescription": "리본 UI로 DOCX 문서 만들기",
   "hop.home.previous": "이전",
   "hop.home.next": "다음",
   "hop.home.dropHint": "파일을 이 창으로 끌어다 놓아도 열 수 있습니다.",
@@ -121,7 +121,7 @@ const catalog = {
   "hop.save.filterHwpHwpx": "HWP/HWPX 문서",
   "hop.save.filterHwp": "HWP 문서",
   "hop.save.filterHwpx": "HWPX 문서",
-  "hop.save.filterDocx": "Word 문서 (DOCX)",
+  "hop.save.filterDocx": "DOCX 문서",
   "hop.save.filterPdf": "PDF 문서",
   "hop.save.encryptedInPlace": "암호 문서의 원본 저장은 아직 지원하지 않습니다. 다른 이름으로 저장에서 암호 없는 HWP 파일로 저장하세요.",
   "hop.save.hwpxInPlace": "HWPX 원본 저장은 아직 안전하게 지원하지 않습니다. 다른 이름으로 저장에서 HWP 파일로 저장하세요.",
@@ -145,7 +145,7 @@ const catalog = {
   "hop.window.untitledDocx": "새 문서.docx",
   "hop.format.badgeHwp": "한글 HWP",
   "hop.format.badgeHwpx": "한글 HWPX",
-  "hop.format.badgeDocx": "Word DOCX",
+  "hop.format.badgeDocx": "DOCX",
   "hop.wordRibbon.tabHome": "홈",
   "hop.wordRibbon.tabInsert": "삽입",
   "hop.wordRibbon.tabLayout": "레이아웃",
@@ -190,8 +190,8 @@ const catalog = {
   "hop.headings.empty": "표시할 제목이 없습니다. 제목 스타일을 적용하거나 자동 감지를 켜 보세요.",
   "hop.format.clearFormatting": "모든 서식 지우기",
   "hop.format.changeCase": "영문 대/소문자 바꾸기",
-  "hop.format.growFont": "글꼴 크기 키우기 (Word 단계)",
-  "hop.format.shrinkFont": "글꼴 크기 줄이기 (Word 단계)",
+  "hop.format.growFont": "글꼴 크기 키우기 (단계별)",
+  "hop.format.shrinkFont": "글꼴 크기 줄이기 (단계별)",
   "hop.format.subscript": "아래 첨자",
   "hop.format.superscript": "위 첨자",
   "hop.format.selectTextFirst": "대/소문자를 바꿀 텍스트를 먼저 선택하세요.",
@@ -419,4 +419,8 @@ const catalog = {
   "hop.slides.insertedToDoc": "슬라이드를 문서에 삽입했습니다.",
 } as const;
 
-export default catalog;
+// 기능별 카탈로그(`./features/*.ts`)를 합친다. 기능을 더할 때는 이 파일 대신 새 파일을 만든다.
+const features = import.meta.glob<{ ko: Record<string, string> }>('./features/*.ts', { eager: true });
+const merged: Record<string, string> = Object.assign({}, catalog, ...Object.values(features).map((module) => module.ko));
+
+export default merged;

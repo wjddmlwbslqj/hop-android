@@ -1,0 +1,121 @@
+/*
+ * Side panes (shared side sheet `.hop-ts-pane`, document side canvas `.hop-dc-pane`) on phones, landscape phones and
+ * narrow desktops: every toolbar command stays reachable, the grid / drawing surface keeps a usable height, finger
+ * sized targets on touch, and the floating pill never sits on top of a pane.
+ */
+
+/* Toolbar of the embedded sheet (mouse): wraps inside the pane instead of pushing +Col / -Col / keypad / cards out of
+   it behind a hidden scrollbar. Touch: see the (pointer: coarse) block. */
+.hop-ts-pane .hop-ts-toolbar { flex-wrap: wrap; overflow-x: visible; row-gap: 4px; }
+.hop-ts-pane .hop-sh-grid-scroll { min-height: 96px; }
+/* borders inside the pane's share of the row (a 2 px top border pushed phone panes past the bottom edge) */
+.hop-ts-pane,
+.hop-dc-pane { box-sizing: border-box; }
+
+/* The pill is a document / slide bar: it never covers a pane, whatever the width (JS shows it up to 820 px). */
+#studio-root[data-doc-canvas-open="true"] #hop-mobile-pill,
+#studio-root[data-table-sheet-open="true"] #hop-mobile-pill { display: none !important; }
+
+/* Touch: 44 px targets in pane toolbars, headers and the keypad; desktop density is unchanged. */
+@media (pointer: coarse) {
+  /* touch: one row that scrolls sideways (a visible thin scrollbar shows there is more); wrapping 44 px buttons took
+     three to four rows and pushed the grid out of a phone pane */
+  .hop-ts-pane .hop-ts-toolbar { flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 6px 8px 4px; scrollbar-width: thin; }
+  .hop-ts-pane .hop-ts-toolbar::-webkit-scrollbar { display: block; height: 4px; }
+  .hop-ts-pane .hop-ts-toolbar::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 2px; }
+  .hop-ts-pane .hop-sh-rbtn,
+  .hop-ts-pane .hop-ts-btn,
+  .hop-ts-pane .hop-ts-radio,
+  .hop-ts-pane .hop-ts-tab { min-height: 44px; min-width: 44px; }
+  .hop-ts-pane .hop-ts-close { width: 44px; height: 44px; }
+  .hop-ts-pane .hop-sh-color { min-width: 44px; min-height: 44px; }
+  .hop-ts-pane .hop-ts-stepper button { width: 44px; height: 44px; }
+  .hop-ts-pane .hop-ts-stepper input { height: 44px; }
+  .hop-ts-pane .hop-ts-picker-cell { width: 30px; height: 30px; }
+  .hop-ts-pane .hop-ts-picker-grid { grid-template-columns: repeat(8, 30px); }
+  .hop-ts-pane .hop-ts-check { min-height: 44px; }
+  .hop-ts-pane .hop-sh-name-box,
+  .hop-ts-pane .hop-sh-formula-input { min-height: 44px; box-sizing: border-box; }
+  .hop-ts-pane .hop-sh-fx-btn { min-width: 44px; min-height: 44px; }
+  .hop-dc-pane .hop-dc-btn,
+  .hop-dc-pane .hop-dc-seg-btn,
+  .hop-dc-pane .hop-dc-apply,
+  .hop-dc-pane .hop-dc-pill { min-width: 44px; min-height: 44px; height: auto; }
+  .hop-dc-pane .hop-dc-btn.hop-dc-mini { min-width: 44px; min-height: 44px; height: auto; }
+  .hop-dc-pane .hop-dc-select { height: 44px; }
+  .hop-dc-pane .hop-dc-color-input { width: 44px; height: 44px; }
+  /* find bars (slide find bar; the sheet find bar of spreadsheet-find.css is lifted from 30-34 px the same way) */
+  .hop-sf-btn,
+  .hop-sf-chip,
+  .hop-sf-input { min-height: 44px; }
+  .hop-sf-btn { min-width: 44px; }
+  .hop-sf-toggle { width: 44px; height: 44px; }
+  .hop-sh-find-bar .hop-sh-pill,
+  .hop-sh-find-chip,
+  .hop-sh-find-input,
+  .hop-sh-replace-input { min-height: 44px; }
+  .hop-sh-find-bar .hop-sh-pill { min-width: 44px; }
+  .hop-sh-find-toggle { width: 44px; height: 44px; }
+}
+
+/* Phones: the slide side sheet is a full-height sheet with its own header and close button (the canvas is not
+   usable next to it at this width). The find bar, if open, stays visible on top of it at the bottom edge. */
+@media (max-width: 760px) {
+  /* doc side canvas: the pane takes what the row has (a fixed 86% share plus the page strip overflowed onto the
+     status bar on 360x640); the page keeps a short strip */
+  #hop-editor-row[data-doc-canvas-open="true"] > #editor-area { flex: 0 0 56px; min-height: 56px; }
+  #hop-editor-row[data-doc-canvas-open="true"] > .hop-dc-pane { flex: 1 1 auto; min-height: 0; }
+  .hop-sl-main[data-side-sheet-open="true"] > .hop-ts-pane {
+    position: fixed;
+    inset: 0;
+    width: 100% !important;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border-top: 0;
+    z-index: 1200;
+  }
+  .hop-sl-main[data-side-sheet-open="true"] .hop-sf-bar:not([hidden]) {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1210;
+    box-shadow: 0 -6px 18px rgba(15, 23, 42, 0.18);
+  }
+}
+
+/* Landscape phones (and any short touch screen): panes are full-height sheets on the right, tool rows scroll
+   sideways in one line, the keypad is a single scrolling row so the grid keeps its rows. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .hop-ts-pane,
+  .hop-dc-pane {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    height: 100vh;
+    height: 100dvh;
+    width: min(560px, 64vw) !important;
+    max-width: none !important;
+    min-width: 0;
+    z-index: 1200;
+  }
+  .hop-ts-pane .hop-sh-keypad { flex-direction: row; overflow-x: auto; padding: 4px 6px; gap: 4px; }
+  .hop-ts-pane .hop-sh-kp-row { flex: 0 0 auto; gap: 4px; }
+  .hop-ts-pane .hop-sh-kp-key { flex: 0 0 44px; height: 40px; }
+  .hop-ts-pane .hop-sh-grid-scroll { min-height: 110px; }
+  .hop-ts-pane .hop-ts-header,
+  .hop-dc-pane .hop-dc-header { padding: 2px 8px; }
+  .hop-dc-pane .hop-dc-topbar,
+  .hop-dc-pane .hop-dc-toolbar,
+  .hop-dc-pane .hop-dc-inspector { flex-wrap: nowrap; overflow-x: auto; padding: 2px 6px; scrollbar-width: thin; }
+  .hop-dc-pane .hop-dc-seg,
+  .hop-dc-pane .hop-dc-field,
+  .hop-dc-pane .hop-dc-group,
+  .hop-dc-pane .hop-dc-zoom,
+  .hop-dc-pane .hop-dc-btn { flex: 0 0 auto; }
+  .hop-dc-pane .hop-dc-btn-text,
+  .hop-dc-pane .hop-dc-field-label { display: none; }
+  .hop-dc-pane .hop-dc-stage-wrap { flex: 1 1 auto; min-height: 140px; }
+}

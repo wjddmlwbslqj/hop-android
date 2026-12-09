@@ -11,7 +11,7 @@ import { getSlideTheme } from './themes';
 
 export type SampleDeckId = 'blank' | 'pitch' | 'report' | 'lecture';
 
-export function createSampleDeck(id: SampleDeckId, lang: 'ko' | 'en' = 'ko'): PresentationDeck {
+export function createSampleDeck(id: SampleDeckId, lang: 'ko' | 'en'): PresentationDeck {
   if (id === 'blank') return createBlankDeck(lang);
   if (id === 'report') return createReportDeck(lang);
   if (id === 'lecture') return createLectureDeck(lang);
@@ -42,11 +42,11 @@ function createPitchDeck(lang: 'ko' | 'en'): PresentationDeck {
           createShapeElement('roundRect', theme, { x: 72, y: 92, w: 150, h: 34, fill: '#0284C7', stroke: 'none', strokeWidth: 0, zIndex: 1, text: ko ? '2026 사업 제안' : '2026 PITCH DECK' }),
           createTextElement({
             x: 72, y: 152, w: 816, h: 120, zIndex: 2,
-            paragraphs: [{ align: 'left', bullet: 'none', runs: [{ text: ko ? '차세대 오피스 자동화 플랫폼 전략' : 'Next-Gen Document Automation Strategy', fontSize: 40, fontFamily: '맑은 고딕', bold: true, color: '#FFFFFF' }] }],
+            paragraphs: [{ align: 'left', bullet: 'none', runs: [{ text: ko ? '차세대 문서 자동화 플랫폼 전략' : 'Next-Gen Document Automation Strategy', fontSize: 40, fontFamily: '맑은 고딕', bold: true, color: '#FFFFFF' }] }],
           }),
           createTextElement({
             x: 72, y: 290, w: 720, h: 64, zIndex: 3,
-            paragraphs: [{ align: 'left', bullet: 'none', runs: [{ text: ko ? '한글·워드·시트·슬라이드를 단일 워크스페이스에서 통합 편집' : 'Unified workspace across documents, spreadsheets, and slides', fontSize: 20, fontFamily: '맑은 고딕', color: '#BAE6FD' }] }],
+            paragraphs: [{ align: 'left', bullet: 'none', runs: [{ text: ko ? '문서·시트·슬라이드를 하나의 작업 공간에서 통합 편집' : 'Unified workspace across documents, spreadsheets, and slides', fontSize: 20, fontFamily: '맑은 고딕', color: '#BAE6FD' }] }],
           }),
           createShapeElement('rightArrow', theme, { x: 72, y: 392, w: 180, h: 46, fill: '#D97706', stroke: 'none', strokeWidth: 0, zIndex: 4, text: ko ? '핵심 성과 요약' : 'Key Metrics' }),
         ],
@@ -111,7 +111,7 @@ function createPitchDeck(lang: 'ko' | 'en'): PresentationDeck {
             theme,
             { x: 64, y: 118, w: 832, h: 250, zIndex: 2 },
           ),
-          createShapeElement('callout', theme, { x: 64, y: 404, w: 832, h: 68, fill: '#E0F2FE', stroke: '#0284C7', strokeWidth: 1.5, zIndex: 3, text: ko ? 'Q&A — 작성한 파일은 PPTX / PNG / 문서 삽입으로 바로 활용 가능합니다.' : 'Q&A — Export to standard PPTX, PNG slides, or insert directly into documents.' }),
+          createShapeElement('callout', theme, { x: 64, y: 404, w: 832, h: 68, fill: '#E0F2FE', stroke: '#0284C7', strokeWidth: 1.5, zIndex: 3, textColor: '#0C4A6E', text: ko ? 'Q&A — 작성한 파일은 PPTX / PNG / 문서 삽입으로 바로 활용 가능합니다.' : 'Q&A — Export to standard PPTX, PNG slides, or insert directly into documents.' }),
         ],
       },
     ],

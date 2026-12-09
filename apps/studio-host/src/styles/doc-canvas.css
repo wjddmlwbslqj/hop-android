@@ -1,0 +1,265 @@
+/*
+ * Document side canvas: a diagram pane next to the page of a Hangul / Word document (a bottom sheet on phones).
+ * The drawing surface is the regular slide canvas (`.hop-sl-*`, presentation.css); this file only frames it.
+ * Colors come from the shared `--ui-*` variables so dark themes work; `--dc-accent` is the pane accent.
+ */
+.hop-dc-pane {
+  --dc-accent: var(--hop-doc-accent);
+  --dc-accent-solid: var(--hop-doc-accent-solid);
+  --sl-accent: var(--hop-doc-accent);
+  --sl-accent-solid: var(--hop-doc-accent-solid);
+  position: relative;
+  flex: 0 0 auto;
+  width: min(520px, 50%);
+  min-width: 320px;
+  max-width: 72%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-surface, #ffffff);
+  color: var(--ui-text, #0f172a);
+  border-left: 1px solid var(--ui-border-strong, #cbd5e1);
+  box-shadow: -6px 0 18px rgba(15, 23, 42, 0.08);
+  font-family: var(--font-family-ui, inherit);
+  font-size: 13px;
+  z-index: 30;
+  outline: none;
+}
+.hop-dc-pane[hidden],
+.hop-dc-pane [hidden] { display: none !important; }
+.hop-dc-pane[data-busy="true"] { cursor: progress; }
+
+.hop-dc-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--dc-accent-solid);
+  color: #ffffff;
+}
+.hop-dc-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.hop-dc-apply {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--dc-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hop-dc-apply:disabled { opacity: 0.5; cursor: not-allowed; }
+.hop-dc-pane .hop-dc-close { flex: 0 0 auto; color: #ffffff; font-size: 22px; line-height: 1; }
+.hop-dc-pane .hop-dc-close:hover { background: rgba(255, 255, 255, 0.18); }
+
+.hop-dc-confirm {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #fff7ed;
+  color: #7c2d12;
+  border-bottom: 1px solid #fed7aa;
+}
+.hop-dc-confirm-text { flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; }
+.hop-dc-pill {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border-strong, #cbd5e1);
+  border-radius: 999px;
+  background: var(--ui-surface, #ffffff);
+  color: var(--ui-text, #0f172a);
+  font: inherit;
+  cursor: pointer;
+}
+.hop-dc-pill.is-danger { background: #b91c1c; border-color: #b91c1c; color: #ffffff; }
+
+.hop-dc-topbar,
+.hop-dc-toolbar,
+.hop-dc-inspector {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ui-border, #e2e8f0);
+}
+.hop-dc-toolbar { gap: 1px; position: relative; background: var(--ui-surface-muted, #f8fafc); }
+.hop-dc-inspector { background: var(--ui-surface, #ffffff); }
+
+.hop-dc-seg { display: inline-flex; border: 1px solid var(--ui-border-strong, #cbd5e1); border-radius: 6px; overflow: hidden; }
+.hop-dc-seg-btn {
+  min-width: 34px;
+  padding: 3px 8px;
+  border: 0;
+  border-right: 1px solid var(--ui-border-strong, #cbd5e1);
+  background: var(--ui-surface, #ffffff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.hop-dc-seg-btn:last-child { border-right: 0; }
+.hop-dc-seg-btn.is-on { background: var(--dc-accent-solid); color: #ffffff; }
+.hop-dc-zoom { margin-left: auto; display: inline-flex; gap: 2px; }
+
+.hop-dc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  height: 32px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.hop-dc-btn:hover:not(:disabled) { background: rgba(100, 116, 139, 0.12); background: color-mix(in srgb, var(--dc-accent) 12%, transparent); }
+.hop-dc-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.hop-dc-btn.is-danger:hover:not(:disabled) { background: rgba(220, 38, 38, 0.14); color: #b91c1c; }
+.hop-dc-btn.is-on { background: rgba(100, 116, 139, 0.22); background: color-mix(in srgb, var(--dc-accent) 22%, transparent); }
+.hop-dc-btn:focus-visible,
+.hop-dc-seg-btn:focus-visible,
+.hop-dc-apply:focus-visible,
+.hop-dc-pill:focus-visible,
+.hop-dc-shape-btn:focus-visible { outline: 2px solid var(--dc-accent); outline-offset: 1px; }
+.hop-dc-sep { width: 1px; height: 20px; margin: 0 3px; background: var(--ui-border-strong, #cbd5e1); }
+.hop-dc-file { display: none; }
+
+.hop-dc-shapes { position: relative; display: inline-flex; }
+.hop-dc-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(5, 54px);
+  gap: 4px;
+  padding: 6px;
+  background: var(--ui-surface, #ffffff);
+  border: 1px solid var(--ui-border-strong, #cbd5e1);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
+}
+.hop-dc-shape-btn {
+  width: 54px;
+  height: 42px;
+  padding: 4px;
+  border: 1px solid var(--ui-border, #e2e8f0);
+  border-radius: 6px;
+  background: var(--ui-surface, #ffffff);
+  cursor: pointer;
+}
+.hop-dc-shape-btn:hover { border-color: var(--dc-accent); background: var(--ui-surface, #ffffff); background: color-mix(in srgb, var(--dc-accent) 8%, var(--ui-surface, #ffffff)); }
+.hop-dc-shape-btn svg { display: block; width: 100%; height: 100%; }
+
+.hop-dc-field { display: inline-flex; align-items: center; gap: 4px; }
+.hop-dc-field-label { color: var(--ui-text-secondary, #475569); font-size: 12px; white-space: nowrap; }
+.hop-dc-color-input { width: 30px; height: 26px; padding: 0; border: 1px solid var(--ui-border-strong, #cbd5e1); border-radius: 4px; background: none; cursor: pointer; }
+.hop-dc-select { height: 28px; border: 1px solid var(--ui-border-strong, #cbd5e1); border-radius: 4px; background: var(--ui-surface, #ffffff); color: inherit; font: inherit; }
+.hop-dc-group { display: inline-flex; gap: 2px; }
+.hop-dc-btn.hop-dc-mini { min-width: 28px; height: 28px; padding: 0 4px; }
+.hop-dc-bold { font-weight: 700; }
+
+.hop-dc-stage-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-surface-muted, #eef2f7);
+}
+.hop-dc-viewport { flex: 1 1 auto; min-height: 0; }
+.hop-dc-viewport.is-drop { outline: 2px dashed var(--dc-accent); outline-offset: -6px; }
+.hop-dc-viewport[data-bg="transparent"] .hop-sl-stage {
+  background-image: conic-gradient(#d9e0e8 25%, #ffffff 0 50%, #d9e0e8 0 75%, #ffffff 0) !important;
+  background-size: 16px 16px !important;
+}
+.hop-dc-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 28px;
+  text-align: center;
+  color: var(--ui-text-secondary, #64748b);
+  pointer-events: none;
+}
+
+/* Canvas handles stay finger sized however far the canvas is scaled down (--dc-inv = 1 / canvas scale). */
+.hop-dc-pane .hop-sl-handle,
+.hop-dc-pane .hop-sl-rot-handle { transform: scale(var(--dc-inv, 1)); }
+.hop-dc-pane .hop-sl-sel-box { border-width: calc(2px * var(--dc-inv, 1)); }
+.hop-dc-pane .hop-sl-el { -webkit-user-select: none; user-select: none; }
+
+@media (pointer: coarse) {
+  .hop-dc-btn { min-width: 40px; height: 40px; }
+  .hop-dc-btn.hop-dc-mini { min-width: 36px; height: 36px; }
+  .hop-dc-seg-btn { min-width: 40px; min-height: 36px; }
+  .hop-dc-select { height: 36px; }
+  .hop-dc-color-input { width: 40px; height: 34px; }
+  .hop-dc-apply,
+  .hop-dc-pill { min-height: 38px; }
+  .hop-dc-pane .hop-sl-handle { transform: scale(calc(var(--dc-inv, 1) * 1.7)); }
+  .hop-dc-pane .hop-sl-rot-handle { transform: scale(calc(var(--dc-inv, 1) * 1.6)); }
+  .hop-dc-shape-btn { width: 56px; height: 46px; }
+}
+
+/* Phones: the pane is a bottom sheet below a short strip of the page; every tool row stays ONE row (it scrolls sideways
+   on very narrow screens) so the drawing surface keeps most of the height. */
+@media (max-width: 760px) {
+  #hop-editor-row[data-doc-canvas-open="true"] { flex-direction: column; }
+  #hop-editor-row[data-doc-canvas-open="true"] > #editor-area { flex: 1 1 14%; min-height: 84px; }
+  #hop-editor-row[data-doc-canvas-open="true"] > .hop-dc-pane,
+  #hop-editor-row[data-doc-canvas-open="true"] > .hop-ts-pane {
+    width: 100% !important;
+    max-width: 100%;
+    min-width: 0;
+    flex: 0 0 86%;
+    border-left: 0;
+    border-top: 2px solid var(--dc-accent, var(--hop-doc-accent));
+  }
+  #studio-root[data-doc-canvas-open="true"] #hop-mobile-pill { display: none !important; }
+  .hop-dc-header { padding: 6px 8px; }
+  .hop-dc-topbar,
+  .hop-dc-toolbar,
+  .hop-dc-inspector {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 3px 6px;
+    gap: 0 6px;
+    scrollbar-width: none;
+  }
+  .hop-dc-toolbar { gap: 0; }
+  .hop-dc-topbar::-webkit-scrollbar,
+  .hop-dc-toolbar::-webkit-scrollbar,
+  .hop-dc-inspector::-webkit-scrollbar { display: none; }
+  .hop-dc-seg-btn { min-width: 34px; min-height: 34px; padding: 2px 6px; }
+  .hop-dc-btn { flex: 0 0 auto; min-width: 34px; height: 36px; padding: 0 4px; }
+  .hop-dc-btn.hop-dc-mini { min-width: 32px; height: 34px; }
+  .hop-dc-zoom { margin-left: 0; flex: 0 0 auto; }
+  .hop-dc-seg,
+  .hop-dc-field,
+  .hop-dc-group { flex: 0 0 auto; }
+  .hop-dc-pop { grid-template-columns: repeat(4, 56px); }
+  .hop-dc-btn-text { display: none; }
+  .hop-dc-field-label { display: none; }
+}
+
+/* "Edit graphic" without a re-editable picture selected (toolbar / ribbon buttons; menu items are greyed by the menu bar). */
+[data-cmd="insert:graphic-edit"][data-unavailable="true"]:not(.md-item) { opacity: 0.4; cursor: default; }
+
+/* Glyph icons of the three Hangul toolbar buttons: sized to the 18px icon slot of the other buttons. */
+#tb-diagram .tb-icon-text,
+#tb-graphic-edit .tb-icon-text { font-size: 17px; }
+#tb-doc-chart .tb-icon-text { font-size: 10px; letter-spacing: -1px; white-space: nowrap; overflow: visible; }

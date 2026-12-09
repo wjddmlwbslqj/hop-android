@@ -33,8 +33,21 @@ export function decodeXmlEntities(text: string): string {
   });
 }
 
+/**
+ * Code points outside the XML 1.0 `Char` production: C0 controls except TAB/LF/CR, the noncharacters
+ * U+FFFE/U+FFFF and LONE surrogates. The `u` flag makes the regex walk code points, so the two halves of a
+ * valid surrogate pair (emoji, rare CJK) are consumed together and never match.
+ */
+// eslint-disable-next-line no-control-regex
+const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu;
+
+/**
+ * THE shared XML 1.0 text sanitizer: every OOXML writer (docx, xlsx, pptx, charts) and the SVG builders go
+ * through it (via `escapeXml`). A single illegal character makes a part not well-formed and Office reports the
+ * whole file as damaged.
+ */
 export function stripIllegalXmlChars(text: string): string {
-  return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  return text.replace(ILLEGAL_XML_CHARS, '');
 }
 
 export function escapeXml(text: string): string {

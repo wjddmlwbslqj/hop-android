@@ -1,84 +1,22 @@
-import { parseXml, type XmlElement } from '../../core/docx/xml';
+import { childElements, firstChild, parseXml, textContent, type XmlElement } from '../../core/docx/xml';
 import { readZipEntries } from '../../core/docx/zip';
 import { recalculateWorkbook } from '../engine/calc-engine';
-import { parseCellRef, parseRangeRef } from '../engine/cell-ref';
-import { parseUserInput } from '../engine/number-format';
-import {
-  cellKey,
-  createEmptySheet,
-  createWorkbook,
-  type CellBorders,
-  type CellStyle,
-  type CellValue,
-  type Workbook,
-} from '../engine/workbook-model';
-
-const BUILTIN_NUM_FMTS: Record<number, string> = {
-  0: 'General',
-  1: '0',
-  2: '0.00',
-  3: '#,##0',
-  4: '#,##0.00',
-  9: '0%',
-  10: '0.00%',
-  11: '0.00E+00',
-  14: 'yyyy-mm-dd',
-  15: 'dd-mmm-yy',
-  16: 'dd-mmm',
-  17: 'mmm-yy',
-  20: 'hh:mm',
-  21: 'hh:mm:ss',
-  22: 'yyyy-mm-dd hh:mm',
-};
+import { createEmptySheet, createWorkbook, type Workbook, type Worksheet } from '../engine/workbook-model';
+import { readSheetComments } from './xlsx-comments';
+import { readDxfs } from './xlsx-cond-format';
+import { FeatureTally, tallyPackageParts, type DroppedFeature } from './xlsx-features';
+import { readDefinedNames } from './xlsx-names';
+import { readSheetCharts, type PendingDrawing } from './xlsx-chart-read';
+import { resolveTarget } from './xlsx-opc';
+import { readWorksheet, type SheetReadContext } from './xlsx-sheet-read';
+import { parseStyles } from './xlsx-styles-read';
 
 const decoder = new TextDecoder('utf-8');
 
-function childEls(el: XmlElement | undefined, local?: string): XmlElement[] {
-  if (!el) return [];
-  const out: XmlElement[] = [];
-  for (const child of el.children) {
-    if (typeof child !== 'string' && (!local || child.local === local)) {
-      out.push(child);
-    }
-  }
-  return out;
-}
-
-function firstChild(el: XmlElement | undefined, local: string): XmlElement | undefined {
-  if (!el) return undefined;
-  for (const child of el.children) {
-    if (typeof child !== 'string' && child.local === local) return child;
-  }
-  return undefined;
-}
-
-function textContent(el: XmlElement | undefined): string {
-  if (!el) return '';
-  let out = '';
-  for (const child of el.children) {
-    out += typeof child === 'string' ? child : textContent(child);
-  }
-  return out;
-}
-
-function resolveTarget(baseDir: string, target: string): string {
-  if (target.startsWith('/')) return target.slice(1);
-  const parts = `${baseDir}/${target}`.split('/');
-  const stack: string[] = [];
-  for (const p of parts) {
-    if (!p || p === '.') continue;
-    if (p === '..') stack.pop();
-    else stack.push(p);
-  }
-  return stack.join('/');
-}
-
-function normalizeArgb(rgb?: string): string | undefined {
-  if (!rgb) return undefined;
-  const clean = rgb.trim().replace(/^#/, '');
-  if (clean.length === 8) return `#${clean.slice(2)}`;
-  if (clean.length === 6) return `#${clean}`;
-  return undefined;
+export interface XlsxReadResult {
+  workbook: Workbook;
+  /** What the file contains that HOP cannot keep (empty = the save is lossless). */
+  dropped: DroppedFeature[];
 }
 
 function parseSharedStrings(entries: Map<string, Uint8Array>): string[] {
@@ -86,218 +24,102 @@ function parseSharedStrings(entries: Map<string, Uint8Array>): string[] {
   if (!bytes) return [];
   const root = parseXml(decoder.decode(bytes));
   const sst = firstChild(root, 'sst') ?? root;
-  return childEls(sst, 'si').map((si) => {
+  return childElements(sst, 'si').map((si) => {
     const t = firstChild(si, 't');
     if (t) return textContent(t);
-    return childEls(si, 'r').map((r) => textContent(firstChild(r, 't'))).join('');
+    return childElements(si, 'r').map((r) => textContent(firstChild(r, 't'))).join('');
   });
 }
 
-function parseStyles(entries: Map<string, Uint8Array>): CellStyle[] {
-  const bytes = entries.get('xl/styles.xml');
-  if (!bytes) return [];
-  const root = parseXml(decoder.decode(bytes));
-  const ss = firstChild(root, 'styleSheet') ?? root;
-
-  const numFmts = { ...BUILTIN_NUM_FMTS };
-  for (const nf of childEls(firstChild(ss, 'numFmts'), 'numFmt')) {
-    const id = Number(nf.attrs.numFmtId);
-    if (Number.isFinite(id) && nf.attrs.formatCode) {
-      numFmts[id] = nf.attrs.formatCode;
-    }
+function readWorkbookRels(entries: Map<string, Uint8Array>): Map<string, string> {
+  const relMap = new Map<string, string>();
+  const relBytes = entries.get('xl/_rels/workbook.xml.rels');
+  if (!relBytes) return relMap;
+  const relRoot = parseXml(decoder.decode(relBytes));
+  for (const rel of childElements(firstChild(relRoot, 'Relationships') ?? relRoot, 'Relationship')) {
+    if (rel.attrs.Id && rel.attrs.Target) relMap.set(rel.attrs.Id, resolveTarget('xl', rel.attrs.Target));
   }
-
-  const fonts: Array<Partial<CellStyle>> = childEls(firstChild(ss, 'fonts'), 'font').map((f) => {
-    const sz = Number(firstChild(f, 'sz')?.attrs.val);
-    const name = firstChild(f, 'name')?.attrs.val;
-    const color = normalizeArgb(firstChild(f, 'color')?.attrs.rgb);
-    return {
-      ...(name ? { fontFamily: name } : {}),
-      ...(Number.isFinite(sz) && sz > 0 ? { fontSizePt: sz } : {}),
-      ...(firstChild(f, 'b') ? { bold: true } : {}),
-      ...(firstChild(f, 'i') ? { italic: true } : {}),
-      ...(firstChild(f, 'u') ? { underline: true } : {}),
-      ...(firstChild(f, 'strike') ? { strikethrough: true } : {}),
-      ...(color ? { color } : {}),
-    };
-  });
-
-  const fills: Array<string | undefined> = childEls(firstChild(ss, 'fills'), 'fill').map((fill) => {
-    const pat = firstChild(fill, 'patternFill');
-    if (!pat || pat.attrs.patternType === 'none' || pat.attrs.patternType === 'gray125') return undefined;
-    return normalizeArgb(firstChild(pat, 'fgColor')?.attrs.rgb);
-  });
-
-  const borders: Array<CellBorders | undefined> = childEls(firstChild(ss, 'borders'), 'border').map((b) => {
-    const out: CellBorders = {};
-    for (const side of ['top', 'right', 'bottom', 'left'] as const) {
-      const sEl = firstChild(b, side);
-      const st = sEl?.attrs.style;
-      if (st && st !== 'none') {
-        const col = normalizeArgb(firstChild(sEl, 'color')?.attrs.rgb);
-        out[side] = {
-          style: st === 'double' ? 'double' : st === 'medium' || st === 'thick' ? 'medium' : 'thin',
-          ...(col ? { color: col } : {}),
-        };
-      }
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
-  });
-
-  return childEls(firstChild(ss, 'cellXfs'), 'xf').map((xf) => {
-    const font = fonts[Number(xf.attrs.fontId)] ?? {};
-    const bg = fills[Number(xf.attrs.fillId)];
-    const border = borders[Number(xf.attrs.borderId)];
-    const numFmtId = Number(xf.attrs.numFmtId);
-    const numFmt = numFmts[numFmtId];
-    const alignEl = firstChild(xf, 'alignment');
-    const h = alignEl?.attrs.horizontal;
-    const hAlign = h === 'left' || h === 'center' || h === 'right' ? h : undefined;
-    const wrap = alignEl?.attrs.wrapText === '1' || alignEl?.attrs.wrapText === 'true' ? true : undefined;
-
-    return {
-      ...font,
-      ...(bg ? { bg } : {}),
-      ...(border ? { borders: border } : {}),
-      ...(numFmt && numFmt !== 'General' ? { numFmt } : {}),
-      ...(hAlign ? { hAlign } : {}),
-      ...(wrap ? { wrap } : {}),
-    };
-  });
+  return relMap;
 }
 
-export async function readXlsxBytes(bytes: Uint8Array, fileName = 'workbook.xlsx'): Promise<Workbook> {
-  const entries = await readZipEntries(bytes);
-  const sharedStrings = parseSharedStrings(entries);
-  const cellStyles = parseStyles(entries);
+interface OpenFile {
+  entries: Map<string, Uint8Array>;
+  tally: FeatureTally;
+  cells: SheetReadContext['cells'];
+  dxfs: SheetReadContext['dxfs'];
+}
 
+/** Reads one `<sheet>` of workbook.xml; returns the model sheet and its pending drawing, if any. */
+function readSheet(file: OpenFile, meta: XmlElement, index: number, sheetPath: string): { sheet: Worksheet; drawing?: PendingDrawing } {
+  const sheet = createEmptySheet(meta.attrs.name || `Sheet${index + 1}`, `sheet-${index + 1}`);
+  if (meta.attrs.state === 'hidden' || meta.attrs.state === 'veryHidden') file.tally.add('hiddenSheet');
+  if (sheetPath.startsWith('xl/chartsheets/') || sheetPath.startsWith('xl/dialogsheets/') || sheetPath.startsWith('xl/macrosheets/')) {
+    file.tally.add('chart'); // a sheet that is a chart: nothing of it opens
+    return { sheet };
+  }
+  const bytes = file.entries.get(sheetPath);
+  if (!bytes) return { sheet };
+  const root = parseXml(decoder.decode(bytes));
+  const ws = firstChild(root, 'worksheet') ?? root;
+  const ctx: SheetReadContext = {
+    cells: { ...file.cells, sharedFormulas: new Map() },
+    dxfs: file.dxfs,
+    tally: file.tally,
+    idPrefix: `cf-${index + 1}`,
+  };
+  const drawingRid = readWorksheet(ws, sheet, ctx);
+  readSheetComments(file.entries, sheetPath, sheet);
+  return { sheet, ...(drawingRid ? { drawing: { sheetIndex: index, sheetPath, drawingRid } } : {}) };
+}
+
+/** openpyxl and others write an empty `<workbookProtection/>`: only a real lock counts. */
+function isWorkbookProtected(el: XmlElement | null): boolean {
+  if (!el) return false;
+  const on = (v: string | undefined) => v === '1' || v === 'true';
+  return on(el.attrs.lockStructure) || on(el.attrs.lockWindows) || on(el.attrs.lockRevision) || Boolean(el.attrs.workbookPassword || el.attrs.workbookHashValue);
+}
+
+/** Opens an `.xlsx` and tells what of it HOP cannot keep. */
+export async function readXlsx(bytes: Uint8Array, fileName = 'workbook.xlsx'): Promise<XlsxReadResult> {
+  const entries = await readZipEntries(bytes);
   const wbBytes = entries.get('xl/workbook.xml');
   if (!wbBytes) throw new Error('Invalid XLSX: missing xl/workbook.xml');
   const wbRoot = parseXml(decoder.decode(wbBytes));
   const wbEl = firstChild(wbRoot, 'workbook') ?? wbRoot;
 
-  const relMap = new Map<string, string>();
-  const relBytes = entries.get('xl/_rels/workbook.xml.rels');
-  if (relBytes) {
-    const relRoot = parseXml(decoder.decode(relBytes));
-    for (const rel of childEls(firstChild(relRoot, 'Relationships') ?? relRoot, 'Relationship')) {
-      if (rel.attrs.Id && rel.attrs.Target) {
-        relMap.set(rel.attrs.Id, resolveTarget('xl', rel.attrs.Target));
-      }
-    }
-  }
+  const tally = new FeatureTally();
+  const stylesBytes = entries.get('xl/styles.xml');
+  const stylesXml = stylesBytes ? decoder.decode(stylesBytes) : undefined;
+  const file: OpenFile = {
+    entries,
+    tally,
+    cells: { sharedStrings: parseSharedStrings(entries), cellStyles: parseStyles(stylesXml), sharedFormulas: new Map() },
+    dxfs: readDxfs(stylesXml),
+  };
 
-  const sheets = [];
-  const sheetEls = childEls(firstChild(wbEl, 'sheets'), 'sheet');
-  for (let i = 0; i < sheetEls.length; i += 1) {
-    const sMeta = sheetEls[i];
-    const name = sMeta.attrs.name || `Sheet${i + 1}`;
-    const rId = sMeta.attrs['r:id'] || sMeta.attrs.id || '';
-    const sheetPath = relMap.get(rId) || `xl/worksheets/sheet${i + 1}.xml`;
-    const sheetBytes = entries.get(sheetPath);
-    const sheet = createEmptySheet(name, `sheet-${i + 1}`);
-
-    if (sheetBytes) {
-      const wsRoot = parseXml(decoder.decode(sheetBytes));
-      const ws = firstChild(wsRoot, 'worksheet') ?? wsRoot;
-
-      const sheetViews = firstChild(ws, 'sheetViews');
-      const sheetView = firstChild(sheetViews, 'sheetView');
-      if (sheetView?.attrs.showGridLines === '0') sheet.showGridlines = false;
-      const pane = firstChild(sheetView, 'pane');
-      if (pane && pane.attrs.state?.startsWith('frozen')) {
-        const ySplit = Number(pane.attrs.ySplit ?? 0);
-        const xSplit = Number(pane.attrs.xSplit ?? 0);
-        if (ySplit > 0 || xSplit > 0) {
-          sheet.freeze = { row: Math.round(ySplit), col: Math.round(xSplit) };
-        }
-      }
-
-      for (const colEl of childEls(firstChild(ws, 'cols'), 'col')) {
-        const min = Number(colEl.attrs.min);
-        const max = Number(colEl.attrs.max);
-        const wChars = Number(colEl.attrs.width);
-        if (Number.isFinite(min) && Number.isFinite(max) && Number.isFinite(wChars) && wChars > 0) {
-          const px = Math.max(36, Math.min(420, Math.round(wChars * 8)));
-          for (let c = min - 1; c <= max - 1; c += 1) {
-            if (c >= 0 && c < 256) sheet.colWidths[c] = px;
-          }
-        }
-      }
-
-      const sheetData = firstChild(ws, 'sheetData');
-      for (const rowEl of childEls(sheetData, 'row')) {
-        const rowNum = Number(rowEl.attrs.r);
-        const rIdx = Number.isFinite(rowNum) && rowNum > 0 ? rowNum - 1 : -1;
-        const ht = Number(rowEl.attrs.ht);
-        if (rIdx >= 0 && Number.isFinite(ht) && ht > 0) {
-          sheet.rowHeights[rIdx] = Math.max(18, Math.round((ht * 96) / 72));
-        }
-
-        for (const cEl of childEls(rowEl, 'c')) {
-          const coord = cEl.attrs.r ? parseCellRef(cEl.attrs.r) : null;
-          if (!coord) continue;
-
-          const fEl = firstChild(cEl, 'f');
-          const vEl = firstChild(cEl, 'v');
-          const isEl = firstChild(cEl, 'is');
-          const tAttr = cEl.attrs.t ?? '';
-          const sIdx = Number(cEl.attrs.s);
-          const style = Number.isFinite(sIdx) && cellStyles[sIdx] ? { ...cellStyles[sIdx] } : undefined;
-
-          let raw = '';
-          let val: CellValue = null;
-          if (fEl) {
-            const fTxt = textContent(fEl);
-            raw = fTxt.startsWith('=') ? fTxt : `=${fTxt}`;
-            const cached = textContent(vEl);
-            if (cached !== '' && !Number.isNaN(Number(cached))) val = Number(cached);
-          } else if (tAttr === 's') {
-            const sIndex = Number(textContent(vEl));
-            raw = sharedStrings[sIndex] ?? '';
-            val = raw;
-          } else if (tAttr === 'inlineStr') {
-            raw = textContent(firstChild(isEl, 't')) || textContent(isEl);
-            val = raw;
-          } else if (tAttr === 'b') {
-            const b = textContent(vEl) === '1';
-            raw = b ? 'TRUE' : 'FALSE';
-            val = b;
-          } else if (tAttr === 'str') {
-            raw = textContent(vEl);
-            val = raw;
-          } else if (vEl) {
-            raw = textContent(vEl);
-            const parsed = parseUserInput(raw);
-            val = parsed.value;
-          }
-
-          if (raw !== '' || style) {
-            sheet.cells[cellKey(coord.row, coord.col)] = {
-              raw,
-              value: val,
-              ...(style && Object.keys(style).length > 0 ? { style } : {}),
-            };
-          }
-        }
-      }
-
-      for (const mEl of childEls(firstChild(ws, 'mergeCells'), 'mergeCell')) {
-        const range = mEl.attrs.ref ? parseRangeRef(mEl.attrs.ref) : null;
-        if (range) sheet.merges.push(range);
-      }
-
-      const afEl = firstChild(ws, 'autoFilter');
-      if (afEl?.attrs.ref) {
-        const range = parseRangeRef(afEl.attrs.ref);
-        if (range) sheet.filter = { range, columns: {} };
-      }
-    }
-
-    sheets.push(sheet);
-  }
+  const relMap = readWorkbookRels(entries);
+  const sheets: Worksheet[] = [];
+  const pendingDrawings: PendingDrawing[] = [];
+  childElements(firstChild(wbEl, 'sheets'), 'sheet').forEach((meta, i) => {
+    const rId = meta.attrs['r:id'] || meta.attrs.id || '';
+    const read = readSheet(file, meta, i, relMap.get(rId) || `xl/worksheets/sheet${i + 1}.xml`);
+    sheets.push(read.sheet);
+    if (read.drawing) pendingDrawings.push(read.drawing);
+  });
+  if (isWorkbookProtected(firstChild(wbEl, 'workbookProtection'))) tally.add('protection');
+  tallyPackageParts(entries, tally);
 
   const wb = createWorkbook(fileName, sheets.length > 0 ? sheets : [createEmptySheet('Sheet1')]);
+  const names = readDefinedNames(wbEl, sheets);
+  if (names.length > 0) wb.definedNames = names;
   recalculateWorkbook(wb);
-  return wb;
+  // Charts are resolved last: mapping them onto `dataRange` needs every sheet's evaluated cells.
+  for (const pending of pendingDrawings) readSheetCharts(entries, wb, pending, tally);
+  const dropped = tally.toList();
+  wb.source = { fileName, dropped };
+  return { workbook: wb, dropped };
+}
+
+export async function readXlsxBytes(bytes: Uint8Array, fileName = 'workbook.xlsx'): Promise<Workbook> {
+  return (await readXlsx(bytes, fileName)).workbook;
 }

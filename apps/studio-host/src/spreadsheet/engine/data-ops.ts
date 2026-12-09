@@ -22,6 +22,8 @@ export function sortRange(
   const rows: Array<{
     sortVal: CellData['value'];
     cells: Array<CellData | undefined>;
+    /** Row the cells came from: formulas move with the row, so relative references move with them. */
+    fromRow: number;
   }> = [];
 
   for (let r = dataStartRow; r <= norm.endRow; r += 1) {
@@ -35,6 +37,7 @@ export function sortRange(
     rows.push({
       sortVal: keyCell?.value ?? null,
       cells: rowCells,
+      fromRow: r,
     });
   }
 
@@ -58,9 +61,14 @@ export function sortRange(
 
   for (let i = 0; i < rows.length; i += 1) {
     const targetRow = dataStartRow + i;
+    const shift = targetRow - rows[i].fromRow;
     for (let dc = 0; dc < rows[i].cells.length; dc += 1) {
       const cell = rows[i].cells[dc];
-      if (cell) sheet.cells[cellKey(targetRow, norm.startCol + dc)] = cell;
+      if (!cell) continue;
+      // Like a copy to the new row (Excel sorts the same way): `=A1*10` that moves from row 1 to
+      // row 3 becomes `=A3*10`, so it keeps pointing at the data of its own row.
+      const moved = shift !== 0 && cell.raw.startsWith('=') ? { ...cell, raw: shiftFormulaRefs(cell.raw, shift, 0) } : cell;
+      sheet.cells[cellKey(targetRow, norm.startCol + dc)] = moved;
     }
   }
 }

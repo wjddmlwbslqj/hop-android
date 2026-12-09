@@ -79,4 +79,18 @@ describe('HOP English UI coverage', () => {
     }
     expect(unknown).toEqual([]);
   });
+
+  it('references hop.* keys held in tables or variables only when they exist', () => {
+    const sources = import.meta.glob('../**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    // localStorage and other non-catalog identifiers that share the hop.* spelling.
+    const notCatalogKeys = new Set(['hop.android.legacyIme', 'hop.tellMe.recentIds', 'hop.wordCount.showLive']);
+    const unknown: string[] = [];
+    for (const [path, source] of Object.entries(sources)) {
+      if (path.endsWith('.test.ts') || path.includes('/hop-i18n/locales/')) continue;
+      for (const [, key] of source.matchAll(/'(hop\.[A-Za-z][A-Za-z0-9]*\.[A-Za-z0-9.]+)'/g)) {
+        if (!knownKeys.has(key) && !notCatalogKeys.has(key)) unknown.push(`${path}: ${key}`);
+      }
+    }
+    expect(unknown).toEqual([]);
+  });
 });

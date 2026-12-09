@@ -1,0 +1,37 @@
+/* Mobile action bar (floating pill) in the slide workspace. The document keeps its own buttons; the slide set is shown
+   only while the workspace is HOP Slides (`data-pill-mode="slides"`, written by mobile-pill.ts). */
+
+#hop-mobile-pill .hop-mp-btn[data-pill-set="slides"] { display: none; }
+#hop-mobile-pill[data-pill-mode="slides"] .hop-mp-btn[data-pill-set="slides"] { display: inline-flex; align-items: center; justify-content: center; }
+#hop-mobile-pill[data-pill-mode="slides"] .hop-mp-btn[data-pill-set="doc"] { display: none; }
+
+/* 44 px touch targets in the slide bar */
+#hop-mobile-pill[data-pill-mode="slides"] { gap: 2px; padding: 4px 6px; scroll-padding: 0 6px; scroll-snap-type: x proximity; touch-action: pan-x; }
+#hop-mobile-pill[data-pill-mode="slides"] .hop-mp-btn { min-width: 44px; height: 44px; font-size: 15px; scroll-snap-align: start; touch-action: manipulation; }
+#hop-mobile-pill .hop-mp-btn:disabled { opacity: 0.35; cursor: default; }
+#hop-mobile-pill .hop-mp-btn[data-pill-action="strikethrough"] { text-decoration: line-through; }
+#hop-mobile-pill .hop-mp-btn[data-pill-action="underline"] { text-decoration: underline; }
+#hop-mobile-pill .hop-mp-btn[data-pill-action="italic"] { font-style: italic; }
+#hop-mobile-pill .hop-mp-btn:focus-visible { outline: 2px solid var(--color-primary, #2563eb); outline-offset: -2px; }
+
+/* The slide workspace leaves the pill's row free: the notes bar, the status bar and the side sheet / outline bottom
+   sheets (all in flow) end above the bar, so nothing is covered. The pill itself is lifted above the soft keyboard by
+   mobile-pill.ts (visualViewport). */
+#studio-root[data-slide-pill="true"][data-app-mode="presentation"] #hop-slide-workspace {
+  box-sizing: border-box;
+  padding-bottom: var(--hop-slide-pill-reserve, 68px);
+}
+
+/* Edge fades while the bar scrolls sideways (mobile-pill.ts keeps data-more-start / data-more-end up to date). */
+#hop-mobile-pill[data-pill-mode="slides"][data-more-end="true"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent);
+}
+#hop-mobile-pill[data-pill-mode="slides"][data-more-start="true"] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 30px), transparent);
+}
+#hop-mobile-pill[data-pill-mode="slides"][data-more-start="true"][data-more-end="true"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 30px, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 30px, #000 calc(100% - 30px), transparent);
+}

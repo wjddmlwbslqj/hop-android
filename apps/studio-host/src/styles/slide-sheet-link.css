@@ -1,0 +1,39 @@
+/*
+ * Slide workspace x shared side sheet.
+ * The pane (`.hop-ts-pane`, rules in spreadsheet.css / side-sheet.css) is the last child of `.hop-sl-main` and sets
+ * `data-side-sheet-open` on it. The inspector shows the SAME element the pane edits, so it gives way instead of
+ * squeezing the canvas; on phones the filmstrip, notes bar and canvas give way too (the pane takes the workspace).
+ */
+.hop-sl-main[data-side-sheet-open="true"] > .hop-sl-inspector { display: none; }
+
+@media (min-width: 1600px) {
+  .hop-sl-main[data-side-sheet-open="true"] > .hop-sl-inspector:not([hidden]) { display: flex; }
+}
+
+@media (max-width: 760px) {
+  .hop-sl-main[data-side-sheet-open="true"] > .hop-sl-filmstrip,
+  .hop-sl-main[data-side-sheet-open="true"] .hop-sl-notes-bar { display: none; }
+  /* No room for a usable slide next to the sheet: the pane takes the whole screen until it closes (pane-fit.css).
+     The column itself stays so an open find bar is still shown (above the sheet) instead of silently hidden. */
+  .hop-sl-main[data-side-sheet-open="true"] > .hop-sl-center { flex: 0 0 auto; }
+  .hop-sl-main[data-side-sheet-open="true"] > .hop-sl-center > :not(.hop-sf-bar) { display: none; }
+  .hop-sl-main[data-side-sheet-open="true"] > .hop-so-panel { display: none; }
+  .hop-sl-main[data-side-sheet-open="true"] > .hop-ts-pane { flex: 1 1 auto; }
+}
+
+/* Insert tab: "From sheet" group */
+.hop-sl-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--ui-border, #e2e8f0);
+}
+.hop-sl-group-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ui-text-secondary, #475569);
+  white-space: nowrap;
+}

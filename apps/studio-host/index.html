@@ -16,7 +16,7 @@
         <span class="menu-title" data-i18n="menu.file">파일</span>
         <div class="menu-dropdown">
           <div class="md-item disabled" data-cmd="file:new-doc"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="command.file.newDoc.label">새로 만들기</span></div>
-          <div class="md-item" data-cmd="file:new-docx"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newDocx">새 Word(DOCX) 문서</span></div>
+          <div class="md-item" data-cmd="file:new-docx"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newDocx">새 DOCX 문서</span></div>
           <div class="md-item" data-cmd="file:new-spreadsheet"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newSpreadsheet">새 스프레드시트</span></div>
           <div class="md-item" data-cmd="file:new-presentation"><span class="md-icon icon-new-doc"></span><span class="md-label" data-i18n="hop.menu.newPresentation">새 프레젠테이션</span></div>
           <div class="md-item" data-cmd="file:new-window"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.newWindow">새 창</span><span class="md-shortcut">Ctrl+Shift+N</span></div>
@@ -31,6 +31,7 @@
           <div class="md-item disabled" data-cmd="file:export-pdf"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.exportPdf">PDF 내보내기</span></div>
           <div class="md-item disabled" data-cmd="file:export-images"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.exportImages">쪽 이미지(PNG) 내보내기</span></div>
           <div class="md-item disabled" data-cmd="file:export-markdown"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.exportMarkdown">Markdown(.md) 내보내기</span></div>
+          <div class="md-item disabled" data-cmd="tools:doc-to-deck"><span class="md-icon"></span><span class="md-label" data-i18n="hop.docToDeck.command">문서를 슬라이드로 만들기</span></div>
           <div class="md-item disabled" data-cmd="file:page-setup"><span class="md-icon icon-page-setup"></span><span class="md-label" data-i18n="command.file.pageSetup.label">편집 용지</span><span class="md-shortcut">F7</span></div>
           <div class="md-item disabled" data-cmd="file:print"><span class="md-icon icon-print"></span><span class="md-label" data-i18n="command.file.print.label">인쇄</span><span class="md-shortcut">Ctrl+P</span></div>
           <div class="md-sep"></div>
@@ -140,6 +141,9 @@
           <div class="md-sep"></div>
           <div class="md-item" data-cmd="insert:image"><span class="md-icon icon-image"></span><span class="md-label" data-i18n="command.insert.image.label">그림</span></div>
           <div class="md-item" data-cmd="insert:textbox"><span class="md-icon icon-textbox"></span><span class="md-label" data-i18n="command.insert.textbox.label">글상자</span></div>
+          <div class="md-item" data-cmd="insert:diagram"><span class="md-icon"></span><span class="md-label" data-i18n="hop.docCanvas.cmd.diagram">도식 삽입</span></div>
+          <div class="md-item" data-cmd="insert:chart"><span class="md-icon"></span><span class="md-label" data-i18n="hop.docCanvas.cmd.chart">차트 삽입</span></div>
+          <div class="md-item" data-cmd="insert:graphic-edit"><span class="md-icon"></span><span class="md-label" data-i18n="hop.docCanvas.cmd.edit">도식·차트 편집</span></div>
           <div class="md-sep"></div>
           <div class="md-item disabled" data-cmd="insert:field"><span class="md-icon"></span><span class="md-label" data-i18n="command.insert.field.label">필드 입력</span><span class="md-shortcut">Ctrl+K+E</span></div>
           <div class="md-sep"></div>
@@ -434,7 +438,10 @@
     </div>
 
     <!-- 아이콘 툴바 -->
-    <div id="icon-toolbar">
+    <div id="icon-toolbar" role="region" aria-label="기본 도구 상자" data-i18n-aria-label="ui.iconToolbar.ariaLabel">
+      <button type="button" id="icon-toolbar-prev" class="tb-scroll-nav" aria-controls="icon-toolbar-viewport" aria-label="이전 도구 그룹" title="이전 도구 그룹" hidden aria-disabled="true" aria-hidden="true" tabindex="-1" data-i18n-aria-label="ui.iconToolbarPrev.ariaLabel" data-i18n-title="ui.iconToolbarPrev.tooltip"><span class="tb-scroll-nav-icon" aria-hidden="true">«</span></button>
+      <div id="icon-toolbar-viewport" class="tb-scroll-viewport" role="group" aria-label="기본 도구 상자 명령" tabindex="0" data-i18n-aria-label="ui.iconToolbarViewport.ariaLabel.x772688">
+      <div class="tb-scroll-track">
       <div class="tb-group">
         <button class="tb-btn" data-cmd="edit:cut" title="오려두기 (Ctrl+X)" data-i18n-title="ui.iconToolbarViewport.tooltip.x408313"><span class="tb-sprite icon-cut"></span><span class="tb-label" data-i18n-lines="ui.iconToolbarViewport.toolbarLabel.x05c63e">오려<br/>두기</span></button>
         <button class="tb-btn" data-cmd="edit:copy" title="복사하기 (Ctrl+C)" data-i18n-title="ui.iconToolbarViewport.tooltip.xfbf194"><span class="tb-sprite icon-copy"></span><span class="tb-label" data-i18n-lines="ui.iconToolbarViewport.toolbarLabel.x06e1ec">복사<br/>하기</span></button>
@@ -466,6 +473,9 @@
         <button class="tb-btn" data-cmd="table:create" title="표" data-i18n-title="command.table.create.tooltip"><span class="tb-sprite icon-table"></span><span class="tb-label" data-i18n="command.table.create.toolbarLabel">표 ▾</span></button>
         <button class="tb-btn" id="tb-shape" data-cmd="insert:shape" title="도형" data-i18n-title="command.insert.shape.tooltip"><span class="tb-sprite icon-shape"></span><span class="tb-label" data-i18n="command.insert.shape.toolbarLabel">도형 ▾</span></button>
         <button class="tb-btn" data-cmd="insert:image" title="그림" data-i18n-title="command.insert.image.tooltip"><span class="tb-sprite icon-image"></span><span class="tb-label" data-i18n="command.insert.image.toolbarLabel">그림</span></button>
+        <button class="tb-btn" id="tb-diagram" data-cmd="insert:diagram" title="도식 삽입" data-i18n-title="hop.docCanvas.cmd.diagram"><span class="tb-icon-text">&#x25EB;</span><span class="tb-label" data-i18n="hop.docCanvas.tb.diagram">도식</span></button>
+        <button class="tb-btn" id="tb-doc-chart" data-cmd="insert:chart" title="차트 삽입" data-i18n-title="hop.docCanvas.cmd.chart"><span class="tb-icon-text">&#x2581;&#x2583;&#x2586;</span><span class="tb-label" data-i18n="hop.docCanvas.tb.chart">차트</span></button>
+        <button class="tb-btn" id="tb-graphic-edit" data-cmd="insert:graphic-edit" title="도식·차트 편집" data-i18n-title="hop.docCanvas.cmd.edit"><span class="tb-icon-text">&#x270E;</span><span class="tb-label" data-i18n-lines="hop.docCanvas.tb.edit">도식<br/>편집</span></button>
       </div>
       <span class="tb-sep"></span>
       <div class="tb-group">
@@ -498,6 +508,41 @@
           </div>
         </div>
       </div>
+      <span class="tb-sep"></span>
+      <!-- 리본과 같은 서식 도구: 스타일·여백 메뉴, 글자 크기, 대소문자, 서식 지우기 -->
+      <div class="tb-group tb-parity-group" role="group" aria-label="서식 도구" data-i18n-aria-label="hop.toolbarParity.groupFormat">
+        <div class="tb-split tb-split-solo" id="tb-parity-styles">
+          <button type="button" class="tb-btn tb-split-arrow" aria-haspopup="menu" aria-expanded="false" title="문단 스타일 적용 (현재 문단 전체)" data-i18n-title="hop.toolbarParity.titleStyles"><span class="tb-icon-text">H</span><span class="tb-label" data-i18n="hop.toolbarParity.labelStyles">스타일 ▾</span></button>
+          <div class="tb-split-menu tb-parity-menu" role="menu">
+            <div class="tb-split-item tb-style-item is-normal" role="menuitem" data-cmd="format:style-normal" data-i18n="hop.wordRibbon.styleNormal">표준</div>
+            <div class="tb-split-item tb-style-item is-h1" role="menuitem" data-cmd="format:style-h1" data-i18n="hop.wordRibbon.styleH1">제목 1</div>
+            <div class="tb-split-item tb-style-item is-h2" role="menuitem" data-cmd="format:style-h2" data-i18n="hop.wordRibbon.styleH2">제목 2</div>
+            <div class="tb-split-item tb-style-item is-h3" role="menuitem" data-cmd="format:style-h3" data-i18n="hop.wordRibbon.styleH3">제목 3</div>
+          </div>
+        </div>
+        <div class="tb-split tb-split-solo" id="tb-parity-margins">
+          <button type="button" class="tb-btn tb-split-arrow" aria-haspopup="menu" aria-expanded="false" title="쪽 여백 설정" data-i18n-title="hop.toolbarParity.titleMargins"><span class="tb-icon-text">▭</span><span class="tb-label" data-i18n="hop.toolbarParity.labelMargins">여백 ▾</span></button>
+          <div class="tb-split-menu tb-parity-menu" role="menu">
+            <div class="tb-split-item" role="menuitem" data-cmd="page:margin-normal" data-i18n="hop.wordRibbon.marginNormal">여백 보통</div>
+            <div class="tb-split-item" role="menuitem" data-cmd="page:margin-narrow" data-i18n="hop.wordRibbon.marginNarrow">여백 좁게</div>
+            <div class="tb-split-item" role="menuitem" data-cmd="page:margin-wide" data-i18n="hop.wordRibbon.marginWide">여백 넓게</div>
+          </div>
+        </div>
+        <button type="button" class="tb-btn" data-cmd="format:grow-font" title="글꼴 크기 키우기" data-i18n-title="hop.toolbarParity.titleGrowFont"><span class="tb-icon-text">A↑</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelGrowFont">글자<br/>크게</span></button>
+        <button type="button" class="tb-btn" data-cmd="format:shrink-font" title="글꼴 크기 줄이기" data-i18n-title="hop.toolbarParity.titleShrinkFont"><span class="tb-icon-text">A↓</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelShrinkFont">글자<br/>작게</span></button>
+        <button type="button" class="tb-btn" data-cmd="format:change-case" title="영문 대/소문자 바꾸기" data-i18n-title="hop.format.changeCase"><span class="tb-icon-text">Aa</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelChangeCase">대소문자<br/>바꾸기</span></button>
+        <button type="button" class="tb-btn" data-cmd="format:clear-formatting" title="모든 서식 지우기" data-i18n-title="hop.format.clearFormatting"><span class="tb-icon-text">⌫</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelClearFormat">서식<br/>지우기</span></button>
+      </div>
+      <span class="tb-sep"></span>
+      <!-- 명령 검색·제목 개요·문서 통계·소리 내어 읽기, 그리고 읽기 모드 토글(가장 뒤) -->
+      <div class="tb-group tb-parity-group" role="group" aria-label="문서 도구" data-i18n-aria-label="hop.toolbarParity.groupTools">
+        <button type="button" class="tb-btn" data-cmd="tools:tell-me" title="명령 검색 (Tell Me)" data-i18n-title="hop.tellMe.title"><span class="tb-icon-text">🔍</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelTellMe">명령<br/>검색</span></button>
+        <button type="button" class="tb-btn" data-cmd="view:headings-panel" title="제목 개요" data-i18n-title="hop.headings.title"><span class="tb-icon-text">📑</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelHeadings">제목<br/>개요</span></button>
+        <button type="button" class="tb-btn" data-cmd="tools:word-count" title="문서 통계" data-i18n-title="hop.wordCount.title"><span class="tb-icon-text">123</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelWordCount">문서<br/>통계</span></button>
+        <button type="button" class="tb-btn" data-cmd="tools:read-aloud" title="소리 내어 읽기" data-i18n-title="hop.readAloud.title"><span class="tb-icon-text">🔊</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelReadAloud">소리 내어<br/>읽기</span></button>
+        <button type="button" class="tb-btn" data-cmd="view:dark-pages" role="switch" aria-checked="false" title="어두운 페이지 배경" data-i18n-title="hop.view.darkPages"><span class="tb-icon-text">🌙</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelDarkPages">어두운<br/>배경</span></button>
+        <button type="button" class="tb-btn" data-cmd="view:focus-mode" role="switch" aria-checked="false" title="집중 읽기 모드" data-i18n-title="hop.view.focusMode"><span class="tb-icon-text">⛶</span><span class="tb-label" data-i18n-lines="hop.toolbarParity.labelFocusMode">집중<br/>읽기</span></button>
+      </div>
       <!-- 머리말/꼬리말 편집 모드 전용 도구상자 (숨김) -->
       <div class="tb-group tb-headerfooter-group" style="display:none">
         <span class="tb-hf-label" data-i18n="ui.iconToolbarViewport.toolbarLabel.xa76ec3">머리말</span>
@@ -512,6 +557,9 @@
         <button class="tb-btn" data-cmd="page:insert-field-totalpage" title="총 쪽수 삽입" data-i18n-title="command.page.insertFieldTotalpage.tooltip"><span class="tb-icon-text">##</span><span class="tb-label" data-i18n="command.page.insertFieldTotalpage.toolbarLabel">총쪽수</span></button>
         <button class="tb-btn" data-cmd="page:insert-field-filename" title="파일 이름 삽입" data-i18n-title="command.page.insertFieldFilename.tooltip"><span class="tb-icon-text">F</span><span class="tb-label" data-i18n="command.page.insertFieldFilename.toolbarLabel">파일명</span></button>
       </div>
+      </div>
+      </div>
+      <button type="button" id="icon-toolbar-next" class="tb-scroll-nav" aria-controls="icon-toolbar-viewport" aria-label="다음 도구 그룹" title="다음 도구 그룹" hidden aria-disabled="true" aria-hidden="true" tabindex="-1" data-i18n-aria-label="ui.iconToolbarNext.ariaLabel" data-i18n-title="ui.iconToolbarNext.tooltip"><span class="tb-scroll-nav-icon" aria-hidden="true">»</span></button>
       <!-- 파일 열기 (숨김) -->
       <input type="file" id="file-input" accept=".hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv,.pptx,.ppt" style="display:none" />
     </div>

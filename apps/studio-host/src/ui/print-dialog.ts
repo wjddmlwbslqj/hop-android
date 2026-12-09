@@ -1,5 +1,6 @@
 import type { PageInfo } from '@/upstream/core';
 import { t } from '../hop-i18n';
+import { PRINT_ROOT_ID, runPrintJob } from './print-job';
 
 interface PrintableDocument {
   fileName: string;
@@ -13,8 +14,6 @@ interface PrintDialogOptions {
   print?(): void | Promise<void>;
 }
 
-const PRINT_ROOT_ID = 'hop-print-root';
-const PRINT_STYLE_ID = 'hop-print-style';
 const PRINT_PAGE_HEIGHT_GUARD_MM = 0.1;
 
 export async function openPrintDialog(
@@ -28,80 +27,34 @@ export async function openPrintDialog(
   const widthMm = Math.round((pageInfo.width * 25.4) / 96);
   const heightMm = Math.round((pageInfo.height * 25.4) / 96);
 
-  const root = renderPrintDocumentShell({
-    fileName: document.fileName,
-    pageCount,
-    widthMm,
-    heightMm,
+  await runPrintJob({
+    jobName: document.fileName,
+    pageCss: `@page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }`,
+    extraPrintCss: pageBoxCss(widthMm, heightMm),
+    rootData: { fileName: document.fileName, pageCount: String(pageCount) },
+    async buildContent(root) {
+      for (let i = 0; i < pageCount; i += 1) {
+        options.onStatus?.(t('hop.status.preparingPrint', { current: i + 1, total: pageCount }));
+        appendPrintPage(root, document.renderPageSvg(i));
+        if ((i + 1) % 5 === 0 && i + 1 < pageCount) {
+          await nextTask();
+        }
+      }
+    },
+    print: options.print,
+    onStatus: options.onStatus,
   });
-  for (let i = 0; i < pageCount; i += 1) {
-    options.onStatus?.(t('hop.status.preparingPrint', { current: i + 1, total: pageCount }));
-    appendPrintPage(root, document.renderPageSvg(i));
-    if ((i + 1) % 5 === 0 && i + 1 < pageCount) {
-      await nextTask();
-    }
-  }
-
-  options.onStatus?.(t('hop.status.openingPrintDialog'));
-  await nextFrame();
-
-  let cleaned = false;
-  let cleanupTimer: number | undefined;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    if (cleanupTimer !== undefined) window.clearTimeout(cleanupTimer);
-    removePrintDocument();
-  };
-  window.addEventListener('afterprint', cleanup, { once: true });
-
-  try {
-    await (options.print?.() ?? window.print());
-    if (!cleaned) cleanupTimer = window.setTimeout(cleanup, 5 * 60 * 1000);
-  } catch (error) {
-    window.removeEventListener('afterprint', cleanup);
-    cleanup();
-    throw error;
-  }
 }
 
-function renderPrintDocumentShell(payload: {
-  fileName: string;
-  pageCount: number;
-  widthMm: number;
-  heightMm: number;
-}): HTMLElement {
-  removePrintDocument();
-
-  const style = document.createElement('style');
-  style.id = PRINT_STYLE_ID;
-  style.textContent = `
-  @page { size: ${payload.widthMm}mm ${payload.heightMm}mm; margin: 0; }
-  @media screen {
+/** Page boxes of a document print: one SVG per physical page, kept just inside the page height. */
+function pageBoxCss(widthMm: number, heightMm: number): string {
+  return `
     #${PRINT_ROOT_ID} {
-      display: none;
-    }
-  }
-  @media print {
-    html,
-    body {
-      margin: 0 !important;
-      padding: 0 !important;
-      background: #fff !important;
-    }
-    body > :not(#${PRINT_ROOT_ID}) {
-      display: none !important;
-    }
-    #${PRINT_ROOT_ID} {
-      display: block !important;
-      width: ${payload.widthMm}mm;
-      margin: 0 !important;
-      padding: 0 !important;
-      background: #fff !important;
+      width: ${widthMm}mm;
     }
     #${PRINT_ROOT_ID} .hop-print-page {
-      width: ${payload.widthMm}mm;
-      height: calc(${payload.heightMm}mm - ${PRINT_PAGE_HEIGHT_GUARD_MM}mm);
+      width: ${widthMm}mm;
+      height: calc(${heightMm}mm - ${PRINT_PAGE_HEIGHT_GUARD_MM}mm);
       margin: 0 !important;
       padding: 0 !important;
       overflow: hidden;
@@ -118,18 +71,7 @@ function renderPrintDocumentShell(payload: {
       width: 100% !important;
       height: 100% !important;
     }
-  }
 `;
-
-  const root = document.createElement('div');
-  root.id = PRINT_ROOT_ID;
-  root.setAttribute('aria-hidden', 'true');
-  root.dataset.fileName = payload.fileName;
-  root.dataset.pageCount = String(payload.pageCount);
-
-  document.head.appendChild(style);
-  document.body.appendChild(root);
-  return root;
 }
 
 function appendPrintPage(root: HTMLElement, svg: string): void {
@@ -181,15 +123,6 @@ export function isSafePrintSvgReference(value: string): boolean {
     || normalized.startsWith('data:image/webp;')
     || normalized.startsWith('data:image/bmp;')
     || normalized.startsWith('data:image/svg+xml;');
-}
-
-function removePrintDocument(): void {
-  document.getElementById(PRINT_STYLE_ID)?.remove();
-  document.getElementById(PRINT_ROOT_ID)?.remove();
-}
-
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 function nextTask(): Promise<void> {

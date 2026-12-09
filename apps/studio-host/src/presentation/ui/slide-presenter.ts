@@ -286,11 +286,13 @@ export function openSlidePresenter(opts: PresenterOptions): () => void {
   overlay.append(mainArea, gridDrawer, hud);
   document.body.appendChild(overlay);
   window.addEventListener('keydown', onKeyDown, true);
-  window.addEventListener('resize', () => renderSlide(false));
+  const onResize = () => renderSlide(false);
+  window.addEventListener('resize', onResize);
 
   const close = () => {
     window.clearInterval(timerId);
     window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('resize', onResize);
     if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
     overlay.remove();
     opts.onExit?.();

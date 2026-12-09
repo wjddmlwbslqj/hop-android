@@ -1,6 +1,7 @@
 import type { CommandDef, CommandDispatcher } from '@/upstream/commands';
 import type { EventBus } from '@/upstream/core';
 import { t } from '../../hop-i18n';
+import { emitToolCommand, toolCanExecute } from '../bridges/tools-router';
 import { computeDocumentStats, type DocumentStats, type WordCountWasmLike } from './word-count-core';
 
 export const WORD_COUNT_OPEN_EVENT = 'hop-word-count-open';
@@ -9,9 +10,9 @@ const SHOW_LIVE_STORAGE_KEY = 'hop.wordCount.showLive';
 export const wordCountCommand: CommandDef = {
   id: 'tools:word-count',
   label: t('hop.wordCount.title'),
-  canExecute: (ctx) => ctx.hasDocument,
+  canExecute: (ctx) => toolCanExecute(ctx.hasDocument),
   execute(services) {
-    services.eventBus.emit(WORD_COUNT_OPEN_EVENT);
+    emitToolCommand(services.eventBus, 'tools:word-count', WORD_COUNT_OPEN_EVENT);
   },
 };
 

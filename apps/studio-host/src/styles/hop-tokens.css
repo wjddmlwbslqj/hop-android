@@ -1,0 +1,109 @@
+/*
+ * HOP shared design tokens: ONE layer under the three workspace chromes (document, sheet, slides).
+ *
+ * Imported FIRST among the HOP styles (style.css). What lives here:
+ *   - neutral aliases (--hop-surface, --hop-text, --hop-border, ...) that follow the app theme: they point
+ *     at the upstream --ui-* tokens, so html[data-theme-effective="dark"] flips them with no extra rule;
+ *   - shape tokens (--hop-radius, --hop-focus-ring);
+ *   - the per-app accent family (--hop-doc-*, --hop-sheet-*, --hop-slide-*): "accent" = ink (text, border,
+ *     ring on a surface), "accent-solid" = fill under white text. Both stay >= 4.5:1 in light and dark;
+ *   - the chart palette (--hop-chart-1..6) and the table header look (--hop-table-header-*), which mirror
+ *     src/charts/chart-palette.ts and src/core/hop-brand-colors.ts (hop-tokens.test.ts keeps them equal);
+ *   - the workspace dark scope: [data-view-dark="true"] on the sheet or slide root re-skins ONLY that
+ *     workspace (same neutrals as the app dark theme), so the app menu bar and dialogs are untouched.
+ * Sheet (--sh-*), slide (--sl-*) and document canvas (--dc-*) tokens are aliases of these.
+ */
+
+:root,
+[data-view-dark="true"] {
+  /* Neutral layer. Declared here (not only on :root) so a workspace dark scope re-resolves them. */
+  --hop-surface: var(--ui-surface, #ffffff);
+  --hop-surface-raised: var(--ui-surface-raised, #fafafa);
+  --hop-surface-muted: var(--ui-surface-muted, #e8e8e8);
+  --hop-text: var(--ui-text, #333333);
+  --hop-text-secondary: var(--ui-text-secondary, #555555);
+  --hop-text-muted: var(--ui-text-muted, #666666);
+  --hop-border: var(--ui-border, #c0c0c0);
+  --hop-border-strong: var(--ui-border-strong, #b4b4b4);
+  --hop-focus-ring: var(--focus-ring, #4a90d9);
+  /* The document accent as a fill: the app switcher, primary buttons. */
+  --hop-accent: var(--hop-doc-accent-solid);
+}
+
+:root {
+  --hop-on-accent: #ffffff;
+  --hop-focus-ring-width: 2px;
+
+  /* Shape */
+  --hop-radius-sm: 4px;
+  --hop-radius: 6px;
+  --hop-radius-lg: 10px;
+  --hop-radius-pill: 999px;
+  --hop-shadow-pop: 0 4px 14px rgba(15, 23, 42, 0.22);
+
+  /* Per-app accents, light theme */
+  --hop-doc-accent: #2457c6;
+  --hop-doc-accent-solid: #2457c6;
+  --hop-sheet-accent: #0a7355;
+  --hop-sheet-accent-solid: #0a7355;
+  --hop-slide-accent: #b5380c;
+  --hop-slide-accent-solid: #b5380c;
+
+  /* Status inks (text on a surface) */
+  --hop-danger: #b91c1c;
+  --hop-warn: #92400e;
+
+  /* Chart palette (mirror of src/charts/chart-palette.ts; chart frames are always white) */
+  --hop-chart-1: #2563eb;
+  --hop-chart-2: #d97706;
+  --hop-chart-3: #059669;
+  --hop-chart-4: #7c3aed;
+  --hop-chart-5: #db2777;
+  --hop-chart-6: #0891b2;
+
+  /* Table header look (mirror of TABLE_HEADER_STYLE in src/core/hop-brand-colors.ts) */
+  --hop-table-header-bg: #e3ecfb;
+  --hop-table-header-text: #14306e;
+}
+
+/* ---- Dark: app-wide theme and the per-workspace dark scope share the accent values ---- */
+html[data-theme-effective="dark"],
+[data-view-dark="true"] {
+  --hop-doc-accent: #8bb8ff;
+  --hop-doc-accent-solid: #2f6fe4;
+  --hop-sheet-accent: #4cc38a;
+  --hop-sheet-accent-solid: #1a7f52;
+  --hop-slide-accent: #ff9a6b;
+  --hop-slide-accent-solid: #c2410c;
+  --hop-danger: #ff8c8c;
+  --hop-warn: #f0dfa0;
+}
+
+/*
+ * Workspace dark scope: the neutral --ui-* tokens a sheet or slide workspace reads, with the SAME values
+ * as the app dark theme (upstream base.css). hop-tokens.test.ts compares the two blocks.
+ */
+[data-view-dark="true"] {
+  color-scheme: dark;
+  --ui-bg: #25292f;
+  --ui-bg-light: #2b3037;
+  --ui-surface: #2f343c;
+  --ui-surface-raised: #363c45;
+  --ui-surface-muted: #252a31;
+  --ui-border: #4d5561;
+  --ui-border-light: #596270;
+  --ui-border-subtle: #454d58;
+  --ui-border-strong: #687384;
+  --ui-text: #eef1f5;
+  --ui-text-secondary: #d5dbe3;
+  --ui-text-muted: #b6c0cc;
+  --ui-text-hint: #97a2b1;
+  --ui-text-disabled: #737d8b;
+  --ui-text-placeholder: #8a94a3;
+  --ui-hover: #3b424d;
+  --ui-hover-strong: #424b58;
+  --ui-active: #4b5564;
+  --ui-selected: #244b75;
+  --ui-link: #8bb8ff;
+  --focus-ring: #8bb8ff;
+}

@@ -118,7 +118,8 @@ export interface DesktopBridgeApi {
   saveDocumentAsFromCommand(): Promise<DesktopSaveResult | null>;
   saveDocumentAsFormatFromCommand(format: 'hwp' | 'hwpx' | 'docx'): Promise<DesktopSaveResult | null>;
   exportPdfFromCommand(): Promise<string | null>;
-  printCurrentWebview(): Promise<void>;
+  /** `jobName` names the Android print job (sheets pass their workbook title); defaults to the open document. */
+  printCurrentWebview(jobName?: string): Promise<void>;
   destroyCurrentWindow(): Promise<void>;
   cancelAppQuit(): Promise<void>;
   revealInFolder(): Promise<void>;
@@ -461,9 +462,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     }
   }
 
-  async printCurrentWebview(): Promise<void> {
+  async printCurrentWebview(jobName?: string): Promise<void> {
     if (this.isAndroidPlatform()) {
-      if (!printWebViewOnAndroid(this.fileName || t('hop.window.untitled'))) {
+      if (!printWebViewOnAndroid(jobName || this.fileName || t('hop.window.untitled'))) {
         window.print();
       }
       return;

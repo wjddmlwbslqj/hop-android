@@ -1,4 +1,4 @@
-/* PowerPoint-style page panel (host/page-panel). The row wraps the upstream
+/* Slide-sorter style page panel (host/page-panel). The row wraps the upstream
    #editor-area grid so the grid itself stays untouched. */
 
 #hop-editor-row {

@@ -93,7 +93,8 @@ export const exportImagesCommand: CommandDef = {
       const { fileName, count } = await exportDocumentPagesAsImages(wasm);
       showToast({ message: t('hop.deck.exportedImages', { fileName, count: String(count) }) });
     } catch (error) {
-      showToast({ message: String(error) });
+      console.error('[export] page images failed:', error);
+      showToast({ message: t('hop.slideExport.errFailed') });
     }
   },
 };

@@ -1,4 +1,4 @@
-import { colNameToIndex } from './cell-ref';
+import { colNameToIndex } from './col-names';
 
 export type AstNode =
   | { kind: 'number'; value: number }
@@ -30,7 +30,7 @@ export const FORMULA_REF_PALETTE = [
   '#DB2777',
 ] as const;
 
-type TokenKind =
+export type TokenKind =
   | 'num'
   | 'str'
   | 'bool'
@@ -45,7 +45,7 @@ type TokenKind =
   | 'bang'
   | 'eof';
 
-interface Token {
+export interface Token {
   kind: TokenKind;
   value: string;
   start: number;
@@ -321,6 +321,12 @@ export function parseFormulaAst(formula: string): AstNode {
 
   const parsePrimary = (): AstNode => {
     const tok = peek();
+    if (tok.kind === 'num' && /^\d+$/.test(tok.value) && tokens[pos + 1]?.kind === 'colon' && /^\$?\d+$/.test(tokens[pos + 2]?.value ?? '')) {
+      // Whole rows: `1:1`, `2:5` (the end may carry a `$`).
+      consume();
+      consume();
+      return { kind: 'range', start: tok.value, end: consume().value };
+    }
     if (tok.kind === 'num') {
       consume();
       return { kind: 'number', value: Number(tok.value) };

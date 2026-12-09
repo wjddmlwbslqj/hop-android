@@ -1,13 +1,22 @@
+import type { AppMode } from '../bridges/app-mode';
+
 export interface TellMeEntry {
   id: string;
   label: string;
   category: string;
   keywords: string;
   shortcut?: string;
+  /** other names people type for it (workspace actions only); a query that starts one ranks like a label start */
+  aliases?: readonly string[];
 }
 
 const RECENT_STORAGE_KEY = 'hop.tellMe.recentIds';
 const MAX_RECENT_IDS = 5;
+
+/** The document list keeps its historical key; the sheet and slide workspaces keep their own list each. */
+function recentStorageKey(mode: AppMode): string {
+  return mode === 'document' ? RECENT_STORAGE_KEY : `${RECENT_STORAGE_KEY}.${mode}`;
+}
 
 export const TELL_ME_SUGGESTED_IDS: readonly string[] = [
   'tools:word-count',
@@ -89,6 +98,7 @@ const TELL_ME_SYNONYMS: Record<string, string> = {
   'design:themes': 'design theme color palette font scheme 디자인 테마 색상표 스타일',
   'view:spreadsheet': 'spreadsheet excel xlsx csv sheet formula chart 스프레드시트 엑셀 시트 표 계산 차트',
   'view:presentation': 'presentation ppt pptx slides deck presenter 파워포인트 슬라이드 발표 프레젠테이션',
+  'tools:doc-to-deck': 'convert document to slides deck presentation outline headings ppt pptx 문서 슬라이드 변환 만들기 발표 프레젠테이션 개요 제목',
 };
 
 export function keywordsForCommand(id: string, label: string, shortcut?: string): string {
@@ -107,8 +117,8 @@ function tokenizeWords(text: string): string[] {
 }
 
 /**
- * WordCraft Android's tellMeMatches ranking algorithm:
- * 0: label starts with query
+ * Tell Me ranking algorithm:
+ * 0: label (or an alias) starts with query
  * 1: label contains query
  * 2: every query word starts some token in label + keywords
  * 3: full query appears anywhere in keywords
@@ -116,6 +126,8 @@ function tokenizeWords(text: string): string[] {
 export function rankTellMeMatches(
   query: string,
   entries: readonly TellMeEntry[],
+  /** equal ranks: by label (document palette) or in the order given (workspace palettes keep their curated order) */
+  tieBreak: 'label' | 'order' = 'label',
 ): TellMeEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
@@ -128,7 +140,7 @@ export function rankTellMeMatches(
     const tokens = tokenizeWords(`${label} ${keywords}`);
 
     let rank: number | null = null;
-    if (label.startsWith(q)) rank = 0;
+    if (label.startsWith(q) || entry.aliases?.some((alias) => alias.toLowerCase().startsWith(q))) rank = 0;
     else if (label.includes(q)) rank = 1;
     else if (words.every((w) => tokens.some((tok) => tok.startsWith(w)))) rank = 2;
     else if (keywords.includes(q)) rank = 3;
@@ -136,13 +148,14 @@ export function rankTellMeMatches(
     if (rank !== null) ranked.push({ rank, entry });
   }
 
-  ranked.sort((a, b) => a.rank - b.rank || a.entry.label.localeCompare(b.entry.label));
+  const byLabel = tieBreak === 'label';
+  ranked.sort((a, b) => a.rank - b.rank || (byLabel ? a.entry.label.localeCompare(b.entry.label) : 0));
   return ranked.map((r) => r.entry);
 }
 
-export function loadRecentTellMeIds(): string[] {
+export function loadRecentTellMeIds(mode: AppMode = 'document'): string[] {
   try {
-    const raw = globalThis.localStorage?.getItem(RECENT_STORAGE_KEY);
+    const raw = globalThis.localStorage?.getItem(recentStorageKey(mode));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
@@ -153,10 +166,10 @@ export function loadRecentTellMeIds(): string[] {
   }
 }
 
-export function recordRecentTellMeId(id: string): string[] {
-  const next = [id, ...loadRecentTellMeIds().filter((item) => item !== id)].slice(0, MAX_RECENT_IDS);
+export function recordRecentTellMeId(id: string, mode: AppMode = 'document'): string[] {
+  const next = [id, ...loadRecentTellMeIds(mode).filter((item) => item !== id)].slice(0, MAX_RECENT_IDS);
   try {
-    globalThis.localStorage?.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+    globalThis.localStorage?.setItem(recentStorageKey(mode), JSON.stringify(next));
   } catch {
     // Ignore storage quota issues.
   }

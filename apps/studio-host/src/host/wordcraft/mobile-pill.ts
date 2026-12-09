@@ -2,13 +2,18 @@ import type { CommandDispatcher } from '@/upstream/commands';
 import type { CharProperties, EventBus } from '@/upstream/core';
 import { detectDesktopPlatform } from '../../core/platform';
 import { t } from '../../hop-i18n';
+import { getAppMode, onAppModeChange } from '../bridges/app-mode';
 import type { AndroidImeController } from '../android-ime-surface';
+import { shouldShowPill, slidePillReserved, type PillVisibilityInput, type SlidePillHost } from './mobile-pill-core';
+import { createSlidePillBar } from './mobile-pill-slide';
 
 export interface MobilePillOptions {
   eventBus: EventBus;
   dispatcher: CommandDispatcher;
   studioRoot?: HTMLElement | null;
   getAndroidIme?: () => AndroidImeController | null;
+  /** the slide workspace host: the bar shows the slide actions while HOP Slides is on screen */
+  getSlideHost?: () => SlidePillHost | null;
 }
 
 export interface MobilePillController {
@@ -75,6 +80,7 @@ export function mountMobilePill(options: MobilePillOptions): MobilePillControlle
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `hop-mp-btn is-${def.id}`;
+    btn.dataset.pillSet = 'doc';
     btn.dataset.cmd = def.cmd;
     btn.textContent = def.icon;
     const label = t(def.labelKey);
@@ -101,20 +107,55 @@ export function mountMobilePill(options: MobilePillOptions): MobilePillControlle
   });
   pill.appendChild(kbBtn);
 
+  const slideBar = createSlidePillBar({
+    getHost: () => options.getSlideHost?.() ?? null,
+    openTellMe: () => dispatcher.dispatch('tools:tell-me'),
+    bindTouchSafeClick,
+    onStateChange: () => updatePosition(),
+  });
+  // the slide set sits before the shared keyboard button
+  for (const btn of slideBar.buttons) pill.insertBefore(btn, kbBtn);
+
   studioRoot?.appendChild(pill);
 
-  const shouldDisplay = (): boolean => {
-    if (!docOpen) return false;
-    const platform = detectDesktopPlatform();
-    if (platform === 'android' || platform === 'ios') return true;
-    return typeof window !== 'undefined' && window.innerWidth <= 820;
+  const visibilityInput = (): PillVisibilityInput => {
+    const mode = getAppMode(studioRoot);
+    return {
+      mode,
+      docOpen,
+      slideVisible: mode === 'presentation' && Boolean(options.getSlideHost?.()?.isVisible()),
+      platform: detectDesktopPlatform(),
+      innerWidth: typeof window !== 'undefined' ? window.innerWidth : 0,
+      coarsePointer: typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches,
+      suppressed: mode === 'presentation' && slideBar.suppressed(),
+    };
   };
 
+  /** the slide bar scrolls sideways on a phone: edge fades say there is more on that side */
+  const syncScrollHints = () => {
+    const max = pill.scrollWidth - pill.clientWidth;
+    pill.dataset.moreEnd = String(max > 2 && pill.scrollLeft < max - 2);
+    pill.dataset.moreStart = String(pill.scrollLeft > 2);
+  };
+  pill.addEventListener('scroll', syncScrollHints, { passive: true });
+
   const updatePosition = () => {
-    const shown = shouldDisplay();
+    const slides =getAppMode(studioRoot) === 'presentation';
+    const input = visibilityInput();
+    const shown = shouldShowPill(input);
     pill.hidden = !shown;
+    pill.dataset.pillMode = slides ? 'slides' : 'document';
+    pill.setAttribute('aria-label', t(slides ? 'hop.mobilePillSlide.ariaLabel' : 'hop.mobilePill.ariaLabel'));
+    // HOP Slides reserves the pill's row at the bottom of its workspace (nothing is covered, see mobile-pill-slide.css)
+    if (studioRoot) {
+      // a suppressed bar (notes focus, open dialog) keeps its row: the canvas must not reflow on every focus (mob-10)
+      studioRoot.dataset.slidePill = slidePillReserved(input) ? 'true' : 'false';
+      if (shown && slides) studioRoot.style.setProperty('--hop-slide-pill-reserve', `${pill.offsetHeight + 20}px`);
+    }
     if (!shown) return;
-    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (slides) slideBar.refresh();
+    syncScrollHints();
+    const vv =typeof window !== 'undefined' ? window.visualViewport : null;
     if (vv) {
       const keyboardInset = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
       pill.style.bottom = `${Math.round(keyboardInset + 12)}px`;
@@ -151,6 +192,7 @@ export function mountMobilePill(options: MobilePillOptions): MobilePillControlle
       docOpen = false;
       updatePosition();
     }),
+    onAppModeChange(() => updatePosition()),
   ];
 
   return {
@@ -166,6 +208,8 @@ export function mountMobilePill(options: MobilePillOptions): MobilePillControlle
         window.removeEventListener('resize', updatePosition);
       }
       for (const unsub of unsubs) unsub?.();
+      slideBar.destroy();
+      if (studioRoot) studioRoot.dataset.slidePill = 'false';
       pill.remove();
     },
   };

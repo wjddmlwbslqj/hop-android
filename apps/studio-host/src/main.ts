@@ -20,7 +20,7 @@ import {
   TableResizeRenderer,
 } from '@/upstream/editor';
 import { Toolbar } from '@/ui/toolbar';
-import { CommandPalette, ContextMenu, MenuBar, MODAL_DIALOG_CLOSED_EVENT, showToast, initStyleToolbarOverflow } from '@/upstream/ui';
+import { CommandPalette, ContextMenu, MenuBar, MODAL_DIALOG_CLOSED_EVENT, showConfirm, showToast, initIconToolbarScroller, initStyleToolbarOverflow } from '@/upstream/ui';
 import { hasPendingWebFonts, loadWebFonts } from '@/core/font-loader';
 import { loadStoredLocalFonts } from '@/core/local-fonts';
 import {
@@ -35,14 +35,30 @@ import { loadDocumentForOpen } from './core/document-open';
 import { initToolbarLabels } from './host/toolbar-labels';
 import { initLanguageMenu } from './host/language';
 import { confirmSaveBeforeReplacingDocument } from '@/upstream/commands';
+import { createStatusMessageScope } from './core/status-message-scope';
+import { confirmWorkspaceDiscard, createWorkspaceFileActions } from './host/workspace-file-actions';
 import { enhanceCustomSelects } from '@/ui/custom-select';
 import { UpdateNotice, type UpdateNoticeActions } from '@/ui/update-notice';
 import { HomeScreen } from '@/ui/home-screen';
 import type { DesktopBridgeApi, DesktopLoadPayload } from '@/core/tauri-bridge';
 import { matchGlobalShortcut } from '@/command/shortcut-map';
+import {
+  classifyShortcutTarget,
+  decideGlobalShortcut,
+  decideWorkspaceFileShortcut,
+  isShortcutOverlayOpen,
+  matchWorkspaceOnlyShortcut,
+} from './command/global-shortcut-policy';
+import { getAppMode } from './host/bridges/app-mode';
+import { getAppBridges, mountAppBridges } from './host/bridges/mount-bridges';
+import { mountToolsRouter } from './host/bridges/tools-menu-sync';
+import { installGraphicEditAvailability } from './host/doc-canvas-availability';
+import { workspaceTransferHub, type DocxOpenTransfer } from './host/workspace-transfer';
 import { createCommandRuntime } from './host/command-runtime';
 import { mountPagePanel } from './host/page-panel/page-panel';
 import { installAndroidExternalLinkInterceptor } from './core/android-bridge';
+import { installAndroidBackHandler } from './host/android-back';
+import { mountShellDarkSync } from './host/shell-dark-sync';
 import { DocumentTabManager, type DocumentTabEntry } from './core/document-tabs';
 import { createRendererSession } from './host/renderer-session';
 import { mountClipboardSync } from './host/clipboard-sync';
@@ -54,12 +70,14 @@ import { createToolbarPopup, observeStyleOverflowPortal } from './ui/toolbar-pop
 import { mountDocumentFormatMode, type DocumentFormatModeController } from './host/document-format-mode';
 import { createDocumentFromTemplate, type DocumentTemplateId } from './host/wordcraft/document-templates';
 import { mountTellMe } from './host/wordcraft/tell-me';
+import { createModeProviders } from './host/wordcraft/tell-me-providers';
 import { mountWordCount } from './host/wordcraft/word-count';
 import { mountHeadingsPanel } from './host/wordcraft/headings-panel';
 import { mountReadAloud } from './host/wordcraft/read-aloud';
+import { mountDocToDeck, type DocToDeckWasm } from './host/doc-to-deck/doc-to-deck-command';
 import { mountReadingModes } from './host/wordcraft/reading-modes';
 import { mountMobilePill } from './host/wordcraft/mobile-pill';
-import { mountDeckcraftThemes } from './host/deckcraft/deckcraft-themes';
+import { mountDesignThemes } from './host/deckcraft/deckcraft-themes';
 import { mountSlideshow } from './host/deckcraft/slideshow';
 import { mountSlideSorter } from './host/deckcraft/slide-sorter';
 import { mountSelectionPane } from './host/deckcraft/selection-pane';
@@ -70,6 +88,9 @@ import {
   type SheetTableTransferPayload,
 } from './spreadsheet/ui/sheet-host';
 import { OPEN_SPREADSHEET_EVENT } from './spreadsheet/spreadsheet-commands';
+import { SHEET_COMMAND_EVENT, type SheetCommandEventDetail } from './spreadsheet/sheet-command-ids';
+import { mountSheetBridge } from './host/bridges/sheet-bridge';
+import { createDefaultWebviewPrinter } from './host/bridges/sheet-print-bridge';
 import { isSpreadsheetFileName } from './spreadsheet/io/spreadsheet-files';
 import { mountTableSheetPane, type TableSheetPaneController } from './spreadsheet/ui/table-sheet-pane';
 import {
@@ -82,9 +103,11 @@ import {
   type PresentationHostController,
 } from './presentation/ui/slide-host';
 import { OPEN_PRESENTATION_EVENT } from './presentation/presentation-commands';
+import { SLIDE_COMMAND_EVENT, runSlideCommand } from './presentation/slide-command-ids';
 import { isPresentationFileName } from './presentation/io/presentation-files';
 
 const wasm = createBridge();
+const sheetPrinter = createDefaultWebviewPrinter(() => wasm);
 const eventBus = new EventBus();
 const documentState = new DocumentDirtyState(eventBus);
 const rendererSession = createRendererSession();
@@ -123,6 +146,7 @@ let activeDocumentGeneration = 0;
 
 // 상태 바 요소
 const sbMessage = () => document.getElementById('sb-message')!;
+const statusScope = createStatusMessageScope(() => document.getElementById('sb-message'));
 const sbPage = () => document.getElementById('sb-page')!;
 const sbSection = () => document.getElementById('sb-section')!;
 const sbZoomVal = () => document.getElementById('sb-zoom-val')!;
@@ -148,6 +172,8 @@ async function initialize(): Promise<void> {
     const tauriRuntime = isTauriRuntime();
     desktopPlatform = await hydrateDesktopPlatform();
     applyDesktopChromePlatformState(document, desktopPlatform);
+    if (desktopPlatform === 'android') installAndroidBackHandler();
+    mountShellDarkSync();
     msg.textContent = t('hop.status.loadingEngine');
     await Promise.all([
       loadStoredLocalFonts()
@@ -214,6 +240,7 @@ async function initialize(): Promise<void> {
     inputHandler.setEditMode(commandRuntime.getEditMode());
 
     toolbar = new Toolbar(document.getElementById('style-bar')!, wasm, eventBus, dispatcher);
+    initIconToolbarScroller(document.getElementById('icon-toolbar'));
     initStyleToolbarOverflow(document.getElementById('style-bar'));
     observeStyleOverflowPortal(document);
     toolbar.setEnabled(false);
@@ -253,7 +280,19 @@ async function initialize(): Promise<void> {
     new MenuBar(document.getElementById('menu-bar')!, eventBus, dispatcher, registry);
     installNonEditorContextMenuGuards(document);
     mountPagePanel({ wasm, eventBus, dispatcher, services: commandServices });
-    mountTellMe({ registry, dispatcher, eventBus, getContext: commandServices.getContext });
+    mountTellMe({
+      registry,
+      dispatcher,
+      eventBus,
+      getContext: commandServices.getContext,
+      getAppMode,
+      // the hosts are created after this mount: providers read them lazily
+      providers: createModeProviders({
+        getSheetHost: () => sheetHost,
+        getSlideHost: () => presentationHost,
+        emit: (event, payload) => eventBus.emit(event, payload),
+      }),
+    });
     mountWordCount({
       wasm: wasm as unknown as Parameters<typeof mountWordCount>[0]['wasm'],
       eventBus,
@@ -271,16 +310,18 @@ async function initialize(): Promise<void> {
       getInputHandler: () => inputHandler as never,
       getCanvasView: () => canvasView,
     });
+    mountDocToDeck({ eventBus, getWasm: () => wasm as unknown as DocToDeckWasm });
     mountReadingModes({ eventBus });
     mountMobilePill({
       eventBus,
       dispatcher,
       getAndroidIme: () => androidIme,
+      getSlideHost: () => presentationHost,
     });
 
-    mountDeckcraftThemes({
+    mountDesignThemes({
       eventBus,
-      wasm: wasm as unknown as Parameters<typeof mountDeckcraftThemes>[0]['wasm'],
+      wasm: wasm as unknown as Parameters<typeof mountDesignThemes>[0]['wasm'],
     });
     mountSlideshow({
       wasm: wasm as unknown as Parameters<typeof mountSlideshow>[0]['wasm'],
@@ -308,38 +349,17 @@ async function initialize(): Promise<void> {
         sheetHost?.hide();
         syncAppSwitcherUi('document');
       },
-      onOpenFilePicker: () => {
-        const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
-        if (fileInput) {
-          fileInput.dataset.skipUnsavedGuard = 'true';
-          fileInput.click();
-        } else {
-          dispatcher.dispatch('file:open');
-        }
-      },
-      onStatusMessage: (message) => {
-        sbMessage().textContent = message;
-      },
+      onOpenFilePicker: () => openWorkspaceFilePicker('spreadsheet'),
+      onStatusMessage: (message) => statusScope.set('spreadsheet', message),
+      print: sheetPrinter,
     });
+    if (import.meta.env.DEV) (window as any).__sheetHost = sheetHost; // E2E only, like __wasm above
+    const sheetBridge = mountSheetBridge({ getSheetHost: () => sheetHost });
     presentationHost = mountPresentationHost({
-      getActiveSheetTable: () => {
-        if (!sheetHost) return null;
-        const wb = sheetHost.getWorkbook();
-        const s = wb.sheets[wb.activeSheetIndex] ?? wb.sheets[0];
-        if (!s) return null;
-        const headerRow: string[] = [];
-        for (let c = 0; c < 6; c += 1) {
-          const val = s.cells[`0:${c}`]?.value;
-          if (val !== undefined && val !== '') headerRow.push(String(val));
-          else if (c === 0) headerRow.push('항목');
-        }
-        const rows: string[][] = [];
-        for (let r = 1; r <= 6; r += 1) {
-          const line = headerRow.map((_h, c) => String(s.cells[`${r}:${c}`]?.value ?? ''));
-          if (line.some(Boolean)) rows.push(line);
-        }
-        return rows.length ? { headers: headerRow, rows } : null;
-      },
+      getActiveSheetTable: () => sheetBridge.getActiveSheetTable(),
+      isSheetOpen: () => getAppBridges()?.visits.has('spreadsheet') ?? true,
+      print: sheetPrinter,
+      confirmDiscard: () => confirmWorkspaceDiscard('presentation'),
       onInsertSlideIntoDocument: async (payload) => {
         await insertSlideImageIntoDocument(payload);
       },
@@ -347,27 +367,23 @@ async function initialize(): Promise<void> {
         presentationHost?.hide();
         syncAppSwitcherUi('document');
       },
-      onOpenFilePicker: () => {
-        const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
-        if (fileInput) {
-          fileInput.dataset.skipUnsavedGuard = 'true';
-          fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv,.pptx,.ppt';
-          fileInput.click();
-        } else {
-          dispatcher.dispatch('file:open');
-        }
-      },
-      onStatusMessage: (message) => {
-        sbMessage().textContent = message;
-      },
+      onOpenFilePicker: () => openWorkspaceFilePicker('presentation'),
+      onStatusMessage: (message) => statusScope.set('presentation', message),
     });
     tableSheetPane = mountTableSheetPane({
       eventBus,
-      onInsertTable: async (snapshot) => {
-        await insertTableSnapshotIntoActiveDocument(snapshot);
-      },
+      onInsertTable: (snapshot) => insertTableSnapshotIntoActiveDocument(snapshot),
     });
     setupAppSwitcher();
+    mountAppBridges({
+      getWasm: () => wasm,
+      getInputHandler: () => inputHandler,
+      getDocumentIdentity: () => tabManager?.getActiveTab()?.id ?? null,
+      getSlideHost: () => presentationHost,
+      showSlides: () => { presentationHost?.show(); syncAppSwitcherUi('presentation'); },
+    });
+    mountToolsRouter({ eventBus, getSheetHost: () => sheetHost, getSlideHost: () => presentationHost });
+    installGraphicEditAvailability({ eventBus, isEnabled: (id) => dispatcher.isEnabled(id) });
 
     // 툴바 내 data-cmd 버튼 클릭/터치 → 커맨드 디스패치 (안드로이드 터치 호환)
     document.querySelectorAll('.tb-btn[data-cmd]').forEach(btn => {
@@ -634,6 +650,7 @@ function setupTabManager(): void {
     openFileInNewTab: async () => {
       dispatcher.dispatch('file:open');
     },
+    confirmCloseDirtyTab: () => confirmSaveBeforeReplacingDocument(commandServices),
     onAllTabsClosed: async () => {
       inputHandler?.deactivate();
       toolbar?.setEnabled(false);
@@ -715,7 +732,7 @@ function setupAndroidHandlers(container: HTMLElement): void {
       const target = ev.target as HTMLElement | null;
       if (
         target?.closest(
-          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #hop-mobile-pill, #hop-read-aloud-bar, #hop-headings-panel, #hop-tell-me-backdrop, #hop-word-count-backdrop, #status-bar, #hop-doc-tabs, #hop-sheet-workspace, #hop-table-sheet-pane, #hop-slideshow-overlay, #hop-slide-sorter, #hop-selection-pane, #hop-theme-backdrop, button, input, select',
+          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #hop-mobile-pill, #hop-read-aloud-bar, #hop-headings-panel, #hop-tell-me-backdrop, #hop-word-count-backdrop, #status-bar, #hop-doc-tabs, #hop-sheet-workspace, #hop-table-sheet-pane, .hop-ts-pane, #hop-slideshow-overlay, #hop-slide-sorter, #hop-selection-pane, #hop-theme-backdrop, button, input, select',
         )
       ) {
         return;
@@ -741,53 +758,25 @@ function updateNoticeActions(bridge: unknown): UpdateNoticeActions {
   };
 }
 
-const WORDCRAFT_EDITOR_TEXTAREA_SHORTCUTS = new Set([
-  'tools:tell-me',
-  'format:change-case',
-  'format:grow-font',
-  'format:shrink-font',
-]);
-
 function setupGlobalShortcuts(): void {
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;
-    if (document.getElementById('hop-slideshow-overlay') || document.getElementById('hop-slide-sorter')) {
-      return;
-    }
-
-    const target = e.target;
-    if (
-      target instanceof HTMLElement &&
-      (target.closest('#hop-table-sheet-pane') ||
-        target.closest('#hop-slide-workspace') ||
-        target.closest('#hop-slide-presenter'))
-    ) {
-      return;
-    }
-    const isEditorTextarea =
-      target instanceof HTMLTextAreaElement &&
-      (target.classList.contains('ime-input') || Boolean(target.closest('#scroll-container')));
-    if (
-      target instanceof HTMLElement &&
-      !isEditorTextarea &&
-      (target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        target.isContentEditable)
-    ) {
-      return;
-    }
-
-    const commandId = matchGlobalShortcut(e, Boolean(inputHandler?.isActive()));
+    const commandId = matchGlobalShortcut(e, Boolean(inputHandler?.isActive())) ?? matchWorkspaceOnlyShortcut(e, getAppMode());
     if (!commandId) return;
-    const appMode = document.getElementById('studio-root')?.dataset.appMode;
-    if (appMode === 'spreadsheet' && commandId !== 'view:spreadsheet') {
+    const shortcutInput = {
+      commandId,
+      appMode: getAppMode(),
+      targetKind: classifyShortcutTarget(e.target),
+      overlayOpen: isShortcutOverlayOpen((id) => document.getElementById(id)),
+    };
+    const fileAction = decideWorkspaceFileShortcut(shortcutInput);
+    if (fileAction) {
+      e.preventDefault();
+      void workspaceFiles.run(shortcutInput.appMode as 'spreadsheet' | 'presentation', fileAction);
       return;
     }
-    if (appMode === 'presentation' && commandId !== 'view:presentation') {
-      return;
-    }
-    if (isEditorTextarea && !WORDCRAFT_EDITOR_TEXTAREA_SHORTCUTS.has(commandId)) return;
+    const decision = decideGlobalShortcut(shortcutInput);
+    if (decision !== 'run') return;
 
     const commandDispatcher = dispatcher as { isEnabled?: (id: string) => boolean };
     if (
@@ -800,6 +789,26 @@ function setupGlobalShortcuts(): void {
     e.preventDefault();
     dispatcher.dispatch(commandId);
   }, false);
+}
+
+/** jr-01 / jr-04 / slide-06: workspace file flows (logic in host/workspace-file-actions.ts) */
+const workspaceFiles = createWorkspaceFileActions({
+  getHost: (mode) => (mode === 'spreadsheet' ? sheetHost : presentationHost) ?? null,
+  runCommand: (mode, id) => (mode === 'spreadsheet' ? sheetHost?.runCommand(id) : runSlideCommand(presentationHost, id)),
+  openPicker: (mode) => openWorkspaceFilePicker(mode),
+  showWorkspace: (mode) => syncAppSwitcherUi(mode),
+  setStatus: (message) => { sbMessage().textContent = message; },
+});
+
+function openWorkspaceFilePicker(mode: 'spreadsheet' | 'presentation'): void {
+  const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
+  if (!fileInput) {
+    dispatcher.dispatch('file:open');
+    return;
+  }
+  fileInput.dataset.skipUnsavedGuard = 'true';
+  if (mode === 'presentation') fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv,.pptx,.ppt';
+  fileInput.click();
 }
 
 function setupFileInput(): void {
@@ -993,7 +1002,7 @@ function setupEventListeners(): void {
   // 머리말/꼬리말 편집 모드 시 도구상자 전환 + 본문 dimming
   const hfGroup = document.querySelector('.tb-headerfooter-group') as HTMLElement | null;
   const hfLabel = hfGroup?.querySelector('.tb-hf-label') as HTMLElement | null;
-  const defaultTbGroups = document.querySelectorAll('#icon-toolbar > .tb-group:not(.tb-headerfooter-group):not(.tb-rotate-group), #icon-toolbar > .tb-sep');
+  const defaultTbGroups = document.querySelectorAll('#icon-toolbar .tb-scroll-track > .tb-group:not(.tb-headerfooter-group):not(.tb-rotate-group), #icon-toolbar .tb-scroll-track > .tb-sep');
   const scrollContainer = document.getElementById('scroll-container');
   const styleBar = document.getElementById('style-bar');
 
@@ -1117,16 +1126,10 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
   const previousMessage = msg.textContent;
   let releaseOverlay: (() => void) | null = null;
   try {
-    if (isSpreadsheetFileName(file.name)) {
-      const data = new Uint8Array(await file.arrayBuffer());
-      await sheetHost?.openFileBytes(data, file.name);
-      syncAppSwitcherUi('spreadsheet');
-      return;
-    }
-    if (isPresentationFileName(file.name)) {
-      const data = new Uint8Array(await file.arrayBuffer());
-      await presentationHost?.openFileBytes(data, file.name);
-      syncAppSwitcherUi('presentation');
+    const workspace = isSpreadsheetFileName(file.name) ? 'spreadsheet'
+      : isPresentationFileName(file.name) ? 'presentation' : null;
+    if (workspace) {
+      await workspaceFiles.openBytes(workspace, new Uint8Array(await file.arrayBuffer()), file.name);
       return;
     }
     if (!await canReplaceCurrentDocument(options.skipUnsavedGuard)) return;
@@ -1263,6 +1266,46 @@ async function createNewDocxDocument(): Promise<void> {
   }
 }
 
+/**
+ * Opens a generated Word document (the slide handout, hub kind `doc.open-docx`) as a NEW document through the DOCX
+ * hydrate path. Resolves `false` when the user keeps the current document (unsaved-changes guard); throws on failure.
+ */
+async function openGeneratedDocxDocument(payload: DocxOpenTransfer): Promise<boolean> {
+  if (documentReplacementPending) return false;
+  documentReplacementPending = true;
+  const msg = sbMessage();
+  const previousMessage = msg.textContent;
+  try {
+    tabManager?.snapshotActiveTab();
+    msg.textContent = t('hop.status.creatingDocument');
+    const desktopPayload = await createDesktopDocxDocument(wasm);
+    if (isTauriRuntime() && !desktopPayload) return false;
+    if (!desktopPayload && !await canReplaceCurrentDocument()) {
+      msg.textContent = previousMessage;
+      return false;
+    }
+    const docInfo = hydrateDocxDocumentIntoWasm(
+      wasm as unknown as Parameters<typeof hydrateDocxDocumentIntoWasm>[0],
+      payload.document,
+      payload.fileName,
+    );
+    await initializeDocument(
+      docInfo,
+      t('ui.sbMessage.filePages', { p1: payload.fileName, p2: docInfo.pageCount }),
+      undefined,
+      'docx',
+    );
+    return true;
+  } catch (error) {
+    msg.textContent = t('hop.status.createDocumentFailed', { error: String(error) });
+    console.error('[main] 생성한 DOCX 문서 열기 실패:', error);
+    throw error;
+  } finally {
+    documentReplacementPending = false;
+  }
+}
+workspaceTransferHub.registerReceiver('doc.open-docx', openGeneratedDocxDocument);
+
 // 커맨드에서 새 문서 생성 호출
 eventBus.on('create-new-document', () => { createNewDocument(); });
 eventBus.on('create-new-docx-document', () => { void createNewDocxDocument(); });
@@ -1300,6 +1343,7 @@ function syncAppSwitcherUi(mode: 'document' | 'spreadsheet' | 'presentation'): v
   if (studioRoot) {
     studioRoot.dataset.appMode = mode;
   }
+  statusScope.switchTo(mode);
   document.querySelectorAll<HTMLButtonElement>('#hop-app-switcher .hop-app-switch-btn').forEach((btn) => {
     const active = btn.dataset.appTarget === mode;
     btn.classList.toggle('is-active', active);
@@ -1333,6 +1377,8 @@ function setupAppSwitcher(): void {
 
 async function insertSlideImageIntoDocument(payload: {
   title: string;
+  /** slide title for the picture's alt text; never the deck file name (doc-09) */
+  altText?: string;
   dataUrl: string;
   bytes: Uint8Array;
   widthPt: number;
@@ -1350,26 +1396,14 @@ async function insertSlideImageIntoDocument(payload: {
     if (wasm.pageCount > 0) {
       presentationHost?.hide();
       syncAppSwitcherUi('document');
-      const doc = (wasm as unknown as {
-        borrowDocumentHandle?: () => {
-          getParagraphCount?: (sec: number) => number;
-          getParagraphLength?: (sec: number, para: number) => number;
-          insertPicture?: (...args: unknown[]) => string;
-        };
-      }).borrowDocumentHandle?.();
-      const pos = inputHandler?.getPosition?.();
-      const sec = 0;
-      const para = Math.min(
-        Math.max(0, pos?.paragraphIndex ?? 0),
-        Math.max(0, (doc?.getParagraphCount?.(sec) ?? 1) - 1),
-      );
-      const charOffset = doc?.getParagraphLength?.(sec, para) ?? 0;
-      doc?.insertPicture?.(sec, para, charOffset, '[]', payload.bytes, wHu, hHu, natW, natH, 'png', payload.title);
-      (wasm as DirtyAwareBridge).markDocumentDirty?.();
-      documentState.markDirty('slide-image');
-      eventBus.emit('document-changed');
-      eventBus.emit('command-state-changed');
-      await canvasView?.loadDocument();
+      // Real caret, one-step undo, dirty via the editor's own document-changed (see doc-image-insert.ts).
+      const inserted = getAppBridges()?.docGraphics.insertPng({
+        png: payload.bytes, widthPx: natW, heightPx: natH, maxWidthMm: 148, altText: payload.altText ?? '',
+      });
+      if (!inserted?.ok) {
+        msg.textContent = t('hop.status.createDocumentFailed', { error: inserted?.reason ?? 'bridges-unavailable' });
+        return;
+      }
       inputHandler?.activateWithCaretPosition();
       showToast({ message: t('hop.slides.insertedToDoc') });
       return;
@@ -1397,7 +1431,7 @@ async function insertSlideImageIntoDocument(payload: {
           runs: [{
             text: '',
             style: {},
-            image: { bytes: payload.bytes, ext: 'png', widthHu: wHu, heightHu: hHu, natWidthPx: natW, natHeightPx: natH, alt: payload.title },
+            image: { bytes: payload.bytes, ext: 'png', widthHu: wHu, heightHu: hHu, natWidthPx: natW, natHeightPx: natH, alt: payload.altText ?? '' },
           }],
         },
       ],
@@ -1422,15 +1456,16 @@ async function insertSlideImageIntoDocument(payload: {
   }
 }
 
-async function insertTableSnapshotIntoActiveDocument(snapshot: SheetTableSnapshot): Promise<void> {
+/** Resolves `true` once the table is in the document, `false` when nothing was inserted (the side pane then stays open). */
+async function insertTableSnapshotIntoActiveDocument(snapshot: SheetTableSnapshot): Promise<boolean> {
   if (wasm.pageCount <= 0) {
     showToast({ message: t('hop.tableSheet.noDocOpen') });
-    return;
+    return false;
   }
   const result = insertSheetTableIntoDocument(wasm, inputHandler as unknown as TableInputHandlerLike, snapshot);
   if (!result.ok) {
     showToast({ message: t('hop.tableSheet.noDocOpen') });
-    return;
+    return false;
   }
   (wasm as DirtyAwareBridge).markDocumentDirty?.();
   documentState.markDirty('table-sheet');
@@ -1444,6 +1479,7 @@ async function insertTableSnapshotIntoActiveDocument(snapshot: SheetTableSnapsho
       cols: String(snapshot.cols),
     }),
   });
+  return true;
 }
 
 async function insertSheetTableFromWorkspace(payload: SheetTableTransferPayload): Promise<void> {
@@ -1546,12 +1582,19 @@ eventBus.on(OPEN_SPREADSHEET_EVENT, (payload) => {
   }
 });
 
+eventBus.on(SHEET_COMMAND_EVENT, (payload) => {
+  const detail = payload as Partial<SheetCommandEventDetail> | undefined;
+  if (detail?.id) sheetHost?.runCommand(detail.id);
+});
+
 window.addEventListener('hop-open-spreadsheet-bytes', (event) => {
   const detail = (event as CustomEvent<{ bytes?: Uint8Array; fileName?: string }>).detail;
   if (!detail?.bytes || !detail.fileName || !sheetHost) return;
-  void sheetHost.openFileBytes(detail.bytes, detail.fileName).then(() => {
-    syncAppSwitcherUi('spreadsheet');
-  });
+  void workspaceFiles.openBytes('spreadsheet', detail.bytes, detail.fileName);
+});
+
+eventBus.on(SLIDE_COMMAND_EVENT, (payload) => {
+  runSlideCommand(presentationHost, (payload as { id?: unknown } | undefined)?.id);
 });
 
 eventBus.on(OPEN_PRESENTATION_EVENT, (payload) => {
@@ -1574,9 +1617,7 @@ eventBus.on(OPEN_PRESENTATION_EVENT, (payload) => {
 window.addEventListener('hop-open-presentation-bytes', (event) => {
   const detail = (event as CustomEvent<{ bytes?: Uint8Array; fileName?: string }>).detail;
   if (!detail?.bytes || !detail.fileName || !presentationHost) return;
-  void presentationHost.openFileBytes(detail.bytes, detail.fileName).then(() => {
-    syncAppSwitcherUi('presentation');
-  });
+  void workspaceFiles.openBytes('presentation', detail.bytes, detail.fileName);
 });
 
 initialize();

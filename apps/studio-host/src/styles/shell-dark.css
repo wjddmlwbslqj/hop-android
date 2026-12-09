@@ -1,0 +1,29 @@
+/*
+ * jr-19: when the active sheet / slide workspace is dark, the shell chrome above it (menu bar with the app
+ * switcher, document tab strip) joins the same workspace dark scope. host/shell-dark-sync.ts sets
+ * `data-view-dark="true"` on those elements, which re-skins the --ui-* tokens (hop-tokens.css); the upstream
+ * --color-* aliases are resolved once on :root, so they are re-declared here to pick up the scoped values.
+ */
+#menu-bar[data-view-dark="true"],
+#hop-doc-tabs[data-view-dark="true"] {
+  --color-surface: var(--ui-surface);
+  --color-surface-raised: var(--ui-surface-raised);
+  --color-bg: var(--ui-bg);
+  --color-bg-light: var(--ui-bg-light);
+  --color-border: var(--ui-border);
+  --color-border-light: var(--ui-border-light);
+  --color-border-lighter: var(--ui-border-subtle);
+  --color-border-dark: var(--ui-border-strong);
+  --color-border-input: var(--ui-border-light);
+  --color-text: var(--ui-text);
+  --color-text-secondary: var(--ui-text-secondary);
+  --color-text-muted: var(--ui-text-muted);
+  --color-text-hint: var(--ui-text-hint);
+  --color-text-disabled: var(--ui-text-disabled);
+  --color-text-placeholder: var(--ui-text-placeholder);
+  --color-hover-bg: var(--ui-hover);
+  --color-active-bg: var(--ui-active);
+  --color-selected-bg: var(--ui-selected);
+  --color-focus-border: var(--focus-ring);
+  color: var(--ui-text);
+}

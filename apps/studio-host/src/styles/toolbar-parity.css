@@ -1,0 +1,58 @@
+/* Hangul toolbar <-> Word ribbon parity (index.html .tb-parity-group, host/word-ribbon.ts). */
+
+/* Toggle state. Reading modes write .is-active + aria-checked; the upstream text-mark toggles write
+   .active. Neither had any styling on the Hangul toolbar, so a switched-on button looked "off". */
+#icon-toolbar .tb-btn.is-active,
+#icon-toolbar .tb-btn.active,
+#icon-toolbar .tb-btn[aria-checked='true'] {
+  background: var(--ui-selected);
+  border-color: var(--focus-ring); border-color: color-mix(in srgb, var(--focus-ring) 55%, var(--ui-border));
+}
+
+#icon-toolbar .tb-btn.is-active .tb-label,
+#icon-toolbar .tb-btn.active .tb-label,
+#icon-toolbar .tb-btn[aria-checked='true'] .tb-label {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* Word ribbon: the text-mark toggles use .active (upstream), the reading modes .is-active. */
+.hop-wr-btn.active {
+  background: var(--hop-doc-ribbon-accent-soft);
+  border-color: var(--hop-doc-ribbon-accent);
+  color: var(--hop-doc-ribbon-accent);
+}
+
+/* Text glyph icons are wider than the 18px sprite box ("A↑", "Aa", "123"). */
+.tb-parity-group .tb-icon-text {
+  width: auto;
+  min-width: 18px;
+  padding: 0 1px;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+/* A split button that is only a menu opener (no main action): behave like a plain .tb-btn. */
+.tb-split-solo > .tb-split-arrow {
+  min-width: 44px;
+  padding: 2px 4px;
+  border-radius: var(--radius-md);
+}
+
+/* Style menu entries preview their own size and weight (colors stay theme-driven). */
+.tb-parity-menu .tb-style-item.is-h1 { font-size: 18px; font-weight: 700; }
+.tb-parity-menu .tb-style-item.is-h2 { font-size: 16px; font-weight: 700; }
+.tb-parity-menu .tb-style-item.is-h3 { font-size: 14px; font-weight: 700; }
+
+.tb-parity-menu .tb-split-item {
+  justify-content: flex-start;
+}
+
+/* Touch: menu rows large enough for a finger. */
+@media (pointer: coarse) {
+  .tb-parity-menu .tb-split-item {
+    min-height: 44px;
+    padding-inline: 16px;
+  }
+}

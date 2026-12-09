@@ -3,6 +3,7 @@ import type { DocumentInfo } from '@/upstream/core';
 import { hydrateDocxDocumentIntoWasm, type DocxWasmTarget } from '../../core/docx';
 import { parseMarkdownToDocxDoc } from '../../core/formats/markdown';
 import { createBlankDocument, loadRhwp } from '../../test-support/real-rhwp';
+import { fakeOutlineDoc, para } from '../../test-support/fake-outline-doc';
 import {
   extractDocumentHeadings,
   hasChildHeading,
@@ -60,6 +61,19 @@ describe('Headings Outline & Auto-Detection', () => {
 
     const withoutAuto = extractDocumentHeadings(wasmLike, { autoDetect: false });
     expect(withoutAuto.map((h) => h.text)).toEqual(['Chapter One', 'Subsection A']);
+  });
+
+  it('does not guess a bold bullet or numbered list item to be a heading (doc-05)', () => {
+    const doc = fakeOutlineDoc([[
+      para('굵은 일반 줄', { bold: true }),
+      para('굵은 글머리', { bold: true, headType: 'Bullet' }),
+      para('굵은 번호 항목', { bold: true, headType: 'Number' }),
+      para('• 굵은 기호', { bold: true }),
+    ]]);
+    expect(extractDocumentHeadings(doc).map((h) => h.text)).toEqual(['굵은 일반 줄']);
+    // An engine without paragraph properties keeps the older behaviour for the glyph-less items.
+    delete doc.getParaPropertiesAt;
+    expect(extractDocumentHeadings(doc).map((h) => h.text)).toEqual(['굵은 일반 줄', '굵은 글머리', '굵은 번호 항목']);
   });
 
   it('tracks child visibility when parent headings are collapsed', () => {

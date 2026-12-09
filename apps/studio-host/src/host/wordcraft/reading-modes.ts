@@ -1,6 +1,9 @@
 import type { CommandDef } from '@/upstream/commands';
 import type { EventBus } from '@/upstream/core';
 import { t } from '../../hop-i18n';
+import { getAppMode, onAppModeChange } from '../bridges/app-mode';
+import { emitToolCommand, toolCanExecute } from '../bridges/tools-router';
+import { reportDocumentViewState } from '../bridges/tools-menu-sync';
 
 export const DARK_PAGES_TOGGLE_EVENT = 'hop-dark-pages-toggle';
 export const FOCUS_MODE_TOGGLE_EVENT = 'hop-focus-mode-toggle';
@@ -10,17 +13,17 @@ export const readingModeCommands: CommandDef[] = [
   {
     id: 'view:dark-pages',
     label: t('hop.view.darkPages'),
-    canExecute: (ctx) => ctx.hasDocument,
+    canExecute: (ctx) => toolCanExecute(ctx.hasDocument),
     execute(services) {
-      services.eventBus.emit(DARK_PAGES_TOGGLE_EVENT);
+      emitToolCommand(services.eventBus, 'view:dark-pages', DARK_PAGES_TOGGLE_EVENT);
     },
   },
   {
     id: 'view:focus-mode',
     label: t('hop.view.focusMode'),
-    canExecute: (ctx) => ctx.hasDocument,
+    canExecute: (ctx) => toolCanExecute(ctx.hasDocument),
     execute(services) {
-      services.eventBus.emit(FOCUS_MODE_TOGGLE_EVENT);
+      emitToolCommand(services.eventBus, 'view:focus-mode', FOCUS_MODE_TOGGLE_EVENT);
     },
   },
 ];
@@ -72,16 +75,8 @@ export function mountReadingModes(options: ReadingModesOptions): ReadingModesCon
     studioRoot.appendChild(exitBtn);
   }
 
-  const syncMenuCheckState = () => {
-    document.querySelectorAll('[data-cmd="view:dark-pages"]').forEach((el) => {
-      el.classList.toggle('is-active', darkPages);
-      el.setAttribute('aria-checked', String(darkPages));
-    });
-    document.querySelectorAll('[data-cmd="view:focus-mode"]').forEach((el) => {
-      el.classList.toggle('is-active', focusMode);
-      el.setAttribute('aria-checked', String(focusMode));
-    });
-  };
+  /** The check marks show the workspace on screen: the document's state is reported, the router paints it. */
+  const syncMenuCheckState = () => reportDocumentViewState({ dark: darkPages, focus: focusMode });
 
   const setDarkPages = (enabled: boolean) => {
     darkPages = enabled;
@@ -101,7 +96,8 @@ export function mountReadingModes(options: ReadingModesOptions): ReadingModesCon
   setFocusMode(false);
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (focusMode && e.key === 'Escape') {
+    // The sheet and slide workspaces own Esc while they are on screen (their own focus modes).
+    if (focusMode && e.key === 'Escape' && getAppMode() === 'document') {
       setFocusMode(false);
     }
   };
@@ -112,6 +108,10 @@ export function mountReadingModes(options: ReadingModesOptions): ReadingModesCon
     eventBus.on(FOCUS_MODE_TOGGLE_EVENT, () => setFocusMode(!focusMode)),
     eventBus.on('document-swapped', () => {
       if (focusMode) setFocusMode(false);
+    }),
+    // Leaving the document workspace ends its focus mode (the hidden menu bar would strand the user).
+    onAppModeChange((change) => {
+      if (focusMode && change.mode !== 'document') setFocusMode(false);
     }),
   ];
 

@@ -17,11 +17,13 @@ import { tableCommands } from '../command/commands/table';
 import { assertUniqueCommandIds } from '../command/replace-upstream-commands';
 import { toolbarLabelsCommand } from './toolbar-labels';
 import { languageCommands } from './language';
+import { docCanvasCommands } from './doc-canvas-commands';
 import { pagePanelCommands, pagePanelToggleCommand } from './page-panel/page-commands';
 import { tellMeCommand } from './wordcraft/tell-me';
 import { wordCountCommand } from './wordcraft/word-count';
 import { headingsPanelCommand } from './wordcraft/headings-panel';
 import { readAloudCommand } from './wordcraft/read-aloud';
+import { docToDeckCommand } from './doc-to-deck/doc-to-deck-command';
 import { readingModeCommands } from './wordcraft/reading-modes';
 import { formatPowerupCommands } from './wordcraft/format-powerups';
 import { designThemesCommand } from './deckcraft/deckcraft-themes';
@@ -30,7 +32,10 @@ import { selectionPaneCommand } from './deckcraft/selection-pane';
 import { slideSorterCommand } from './deckcraft/slide-sorter';
 import { slideshowCommand } from './deckcraft/slideshow';
 import { viewSpreadsheetCommand } from '../spreadsheet/spreadsheet-commands';
+import { sheetWorkspaceCommands } from '../spreadsheet/sheet-send-commands';
 import { viewPresentationCommand } from '../presentation/presentation-commands';
+import { slideWorkspaceCommands } from '../presentation/slide-tool-commands';
+import { slideInsightCommands } from '../presentation/slide-insight-commands';
 import { t } from '../hop-i18n';
 
 interface CommandRuntimeDependencies {
@@ -53,7 +58,7 @@ export interface CommandRuntime {
  * HOP command contributions replace selected upstream groups while the editor
  * host remains unaware of individual command modules.
  */
-const commandContributions: readonly CommandDef[][] = [
+export const commandContributions: readonly CommandDef[][] = [
   fileCommands,
   editCommands,
   [
@@ -70,12 +75,15 @@ const commandContributions: readonly CommandDef[][] = [
     gridGuidesCommand,
     viewSpreadsheetCommand,
     viewPresentationCommand,
+    ...sheetWorkspaceCommands,
+    ...slideWorkspaceCommands,
+    ...slideInsightCommands,
   ],
   [...formatCommands, ...formatPowerupCommands],
-  insertCommands,
+  [...insertCommands, ...docCanvasCommands],
   tableCommands,
   [...pageCommands, ...pagePanelCommands],
-  [...toolCommands, tellMeCommand, wordCountCommand, readAloudCommand],
+  [...toolCommands, tellMeCommand, wordCountCommand, readAloudCommand, docToDeckCommand],
 ];
 
 assertUniqueCommandIds(commandContributions);

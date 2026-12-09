@@ -1,3 +1,4 @@
+import { HOP_APP_ACCENT } from '../core/hop-brand-colors';
 import { t } from '../hop-i18n';
 
 export type WordRibbonTabId = 'home' | 'insert' | 'layout' | 'review' | 'view';
@@ -49,7 +50,7 @@ export const WORD_LINE_SPACINGS = [
 export const WORD_QUICK_STYLES: readonly WordQuickStylePreset[] = [
   { id: 'normal', labelKey: 'hop.wordRibbon.styleNormal', fontFamily: '맑은 고딕', fontSizeHu: 1100, bold: false, textColor: '#111827' },
   { id: 'h1', labelKey: 'hop.wordRibbon.styleH1', fontFamily: '맑은 고딕', fontSizeHu: 2000, bold: true, textColor: '#1B365D' },
-  { id: 'h2', labelKey: 'hop.wordRibbon.styleH2', fontFamily: '맑은 고딕', fontSizeHu: 1600, bold: true, textColor: '#2B579A' },
+  { id: 'h2', labelKey: 'hop.wordRibbon.styleH2', fontFamily: '맑은 고딕', fontSizeHu: 1600, bold: true, textColor: HOP_APP_ACCENT.document },
   { id: 'h3', labelKey: 'hop.wordRibbon.styleH3', fontFamily: '맑은 고딕', fontSizeHu: 1300, bold: true, textColor: '#1F4E79' },
 ];
 
@@ -73,6 +74,7 @@ export const WORD_CLIPBOARD_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'edit:cut', labelKey: 'command.edit.cut.label', iconText: '✂' },
   { cmd: 'edit:copy', labelKey: 'command.edit.copy.label', iconText: '⧉' },
   { cmd: 'edit:paste', labelKey: 'command.edit.paste.label', iconText: '📋' },
+  { cmd: 'edit:format-copy', labelKey: 'command.edit.formatCopy.label', iconText: '🖌' },
 ];
 
 export const WORD_CHAR_STYLE_COMMANDS: readonly WordRibbonCommandDef[] = [
@@ -113,6 +115,9 @@ export const WORD_INSERT_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'insert:image', labelKey: 'command.insert.image.toolbarLabel', iconText: '🖼' },
   { cmd: 'insert:shape', labelKey: 'command.insert.shape.toolbarLabel', iconText: '◇' },
   { cmd: 'insert:textbox', labelKey: 'command.insert.textbox.label', iconText: 'T' },
+  { cmd: 'insert:diagram', labelKey: 'hop.docCanvas.cmd.diagram', iconText: '◫' },
+  { cmd: 'insert:chart', labelKey: 'hop.docCanvas.cmd.chart', iconText: '📊' },
+  { cmd: 'insert:graphic-edit', labelKey: 'hop.docCanvas.cmd.edit', iconText: '✎' },
   { cmd: 'page:header-create', labelKey: 'command.page.headerCreate.toolbarLabel', iconText: '⊤' },
   { cmd: 'page:footer-create', labelKey: 'command.page.footerCreate.toolbarLabel', iconText: '⊥' },
   { cmd: 'insert:footnote', labelKey: 'command.insert.footnote.label', iconText: '¹' },
@@ -132,6 +137,7 @@ export const WORD_REVIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'edit:find', labelKey: 'command.edit.find.label', iconText: '🔍' },
   { cmd: 'edit:find-replace', labelKey: 'command.edit.findReplace.label', iconText: '⇄' },
   { cmd: 'file:export-markdown', labelKey: 'hop.menu.exportMarkdown', iconText: 'MD' },
+  { cmd: 'tools:doc-to-deck', labelKey: 'hop.docToDeck.shortLabel', iconText: '📽' },
 ];
 
 export const WORD_VIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
@@ -142,6 +148,8 @@ export const WORD_VIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'view:slideshow', labelKey: 'hop.deck.slideshow', iconText: '▶' },
   { cmd: 'design:themes', labelKey: 'hop.deck.themesTitle', iconText: '🎨' },
   { cmd: 'view:grid-guides', labelKey: 'hop.deck.gridGuides', iconText: '#' },
+  { cmd: 'view:para-mark', labelKey: 'command.view.paraMark.label', iconText: '¶' },
+  { cmd: 'view:ctrl-mark', labelKey: 'command.view.ctrlMark.label', iconText: '[ ]' },
   { cmd: 'view:dark-pages', labelKey: 'hop.view.darkPages', iconText: '🌙' },
   { cmd: 'view:focus-mode', labelKey: 'hop.view.focusMode', iconText: '⛶' },
   { cmd: 'view:zoom-fit-width', labelKey: 'command.view.zoomFitWidth.label', iconText: '↔' },
@@ -152,4 +160,5 @@ export const WORD_VIEW_COMMANDS: readonly WordRibbonCommandDef[] = [
   { cmd: 'file:export-images', labelKey: 'hop.menu.exportImages', iconText: 'PNG' },
   { cmd: 'file:print', labelKey: 'command.file.print.label', iconText: '⎙' },
   { cmd: 'view:spreadsheet', labelKey: 'hop.appSwitcher.sheet', iconText: '📊' },
+  { cmd: 'view:presentation', labelKey: 'hop.appSwitcher.slides', iconText: '📽' },
 ];

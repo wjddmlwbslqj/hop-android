@@ -9,191 +9,33 @@ import {
 } from './xml';
 import { readZipEntries } from './zip';
 import {
-  BUILTIN_DOCX_STYLES,
   DEFAULT_DOCX_PAGE_SETUP,
   EMU_PER_HWP,
-  HALF_PT_TO_HWP,
-  HIGHLIGHT_TO_HEX,
   TWIP_TO_HWP,
   imageExtensionFromTarget,
   normalizeHexColor,
   readImageDimensions,
-  type DocxAlignment,
   type DocxBlock,
   type DocxDocument,
   type DocxImage,
   type DocxPageSetup,
   type DocxParagraph,
-  type DocxParagraphStyle,
   type DocxRun,
   type DocxRunStyle,
-  type DocxStylePreset,
   type DocxTable,
   type DocxTableCell,
   type DocxTableRow,
 } from './docx-model';
+import {
+  intAttr,
+  parseParaStyle,
+  parseRunStyle,
+  parseStyles,
+  type NumberingKinds,
+  type ParsedStyles,
+} from './docx-styles';
 
 const decoder = new TextDecoder('utf-8');
-
-interface StyleMap {
-  [styleId: string]: DocxStylePreset;
-}
-
-function intAttr(el: XmlElement | null | undefined, name: string): number | undefined {
-  const raw = attr(el, name);
-  if (raw === undefined) return undefined;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-function parseBoolFlag(el: XmlElement | null): boolean | undefined {
-  if (!el) return undefined;
-  const val = attr(el, 'val');
-  if (val === undefined) return true;
-  const lower = val.toLowerCase();
-  return lower !== '0' && lower !== 'false' && lower !== 'none';
-}
-
-function parseAlignment(val: string | undefined): DocxAlignment | undefined {
-  if (!val) return undefined;
-  switch (val.toLowerCase()) {
-    case 'center':
-      return 'center';
-    case 'right':
-    case 'end':
-      return 'right';
-    case 'both':
-    case 'distribute':
-      return 'justify';
-    case 'left':
-    case 'start':
-      return 'left';
-    default:
-      return undefined;
-  }
-}
-
-function parseRunStyle(rPr: XmlElement | null): DocxRunStyle {
-  const style: DocxRunStyle = {};
-  if (!rPr) return style;
-
-  const fontsEl = firstChild(rPr, 'rFonts');
-  const fontName =
-    attr(fontsEl, 'eastAsia') ??
-    attr(fontsEl, 'ascii') ??
-    attr(fontsEl, 'hAnsi') ??
-    attr(fontsEl, 'cs');
-  if (fontName) style.fontFamily = fontName;
-
-  const sz = intAttr(firstChild(rPr, 'sz'), 'val') ?? intAttr(firstChild(rPr, 'szCs'), 'val');
-  if (sz && sz > 0) style.fontSizeHu = sz * HALF_PT_TO_HWP;
-
-  const b = parseBoolFlag(firstChild(rPr, 'b'));
-  if (b !== undefined) style.bold = b;
-  const i = parseBoolFlag(firstChild(rPr, 'i'));
-  if (i !== undefined) style.italic = i;
-
-  const uEl = firstChild(rPr, 'u');
-  if (uEl) {
-    const uVal = (attr(uEl, 'val') ?? 'single').toLowerCase();
-    style.underline = uVal !== 'none';
-  }
-  const strike =
-    parseBoolFlag(firstChild(rPr, 'strike')) ?? parseBoolFlag(firstChild(rPr, 'dstrike'));
-  if (strike !== undefined) style.strikethrough = strike;
-
-  const color = normalizeHexColor(attr(firstChild(rPr, 'color'), 'val'));
-  if (color) style.textColor = color;
-
-  const hlVal = attr(firstChild(rPr, 'highlight'), 'val');
-  if (hlVal && HIGHLIGHT_TO_HEX[hlVal]) {
-    style.highlightColor = HIGHLIGHT_TO_HEX[hlVal];
-  } else {
-    const shdFill = normalizeHexColor(attr(firstChild(rPr, 'shd'), 'fill'));
-    if (shdFill && shdFill !== '#ffffff') style.highlightColor = shdFill;
-  }
-
-  const vert = attr(firstChild(rPr, 'vertAlign'), 'val')?.toLowerCase();
-  if (vert === 'superscript') style.superscript = true;
-  if (vert === 'subscript') style.subscript = true;
-
-  return style;
-}
-
-function parseParaStyle(
-  pPr: XmlElement | null,
-  numberingMap?: Map<string, 'bullet' | 'number'>,
-): { style: DocxParagraphStyle; styleId?: string } {
-  const style: DocxParagraphStyle = {};
-  if (!pPr) return { style };
-
-  const styleId = attr(firstChild(pPr, 'pStyle'), 'val');
-  const alignment = parseAlignment(attr(firstChild(pPr, 'jc'), 'val'));
-  if (alignment) style.alignment = alignment;
-
-  if (firstChild(pPr, 'pageBreakBefore') && parseBoolFlag(firstChild(pPr, 'pageBreakBefore')) !== false) {
-    style.pageBreakBefore = true;
-  }
-
-  const numPr = firstChild(pPr, 'numPr');
-  if (numPr) {
-    const numId = attr(firstChild(numPr, 'numId'), 'val');
-    const ilvl = intAttr(firstChild(numPr, 'ilvl'), 'val');
-    if (numId && numId !== '0') {
-      style.listType = numberingMap?.get(numId) ?? (numId === '1' ? 'bullet' : 'number');
-      if (ilvl !== undefined && ilvl >= 0) style.listLevel = Math.min(6, ilvl);
-    }
-  }
-
-  const spacing = firstChild(pPr, 'spacing');
-  if (spacing) {
-    const before = intAttr(spacing, 'before');
-    const after = intAttr(spacing, 'after');
-    const line = intAttr(spacing, 'line');
-    const lineRule = attr(spacing, 'lineRule')?.toLowerCase() ?? 'auto';
-    if (before !== undefined && before >= 0) style.spacingBeforeHu = before * TWIP_TO_HWP;
-    if (after !== undefined && after >= 0) style.spacingAfterHu = after * TWIP_TO_HWP;
-    if (line !== undefined && line > 0 && lineRule === 'auto') {
-      style.lineSpacingPercent = Math.max(80, Math.min(400, Math.round((line * 100) / 240)));
-    }
-  }
-
-  const ind = firstChild(pPr, 'ind');
-  if (ind) {
-    const left = intAttr(ind, 'left') ?? intAttr(ind, 'start');
-    const right = intAttr(ind, 'right') ?? intAttr(ind, 'end');
-    const firstLine = intAttr(ind, 'firstLine');
-    const hanging = intAttr(ind, 'hanging');
-    if (left !== undefined && left >= 0) style.marginLeftHu = left * TWIP_TO_HWP;
-    if (right !== undefined && right >= 0) style.marginRightHu = right * TWIP_TO_HWP;
-    if (firstLine !== undefined) style.indentHu = firstLine * TWIP_TO_HWP;
-    else if (hanging !== undefined && hanging > 0) style.indentHu = -hanging * TWIP_TO_HWP;
-  }
-
-  return { style, styleId };
-}
-
-function parseStyles(bytes: Uint8Array | undefined): StyleMap {
-  const styles: StyleMap = { ...BUILTIN_DOCX_STYLES };
-  if (!bytes) return styles;
-  try {
-    const root = parseXml(decoder.decode(bytes));
-    for (const styleEl of childElements(root, 'style')) {
-      const styleId = attr(styleEl, 'styleId');
-      if (!styleId) continue;
-      const base = BUILTIN_DOCX_STYLES[styleId];
-      const parsedPara = parseParaStyle(firstChild(styleEl, 'pPr')).style;
-      const parsedRun = parseRunStyle(firstChild(styleEl, 'rPr'));
-      styles[styleId] = {
-        para: { ...base?.para, ...parsedPara },
-        run: { ...base?.run, ...parsedRun },
-      };
-    }
-  } catch {
-    // Ignore malformed optional styles.xml and keep built-in fallbacks.
-  }
-  return styles;
-}
 
 function parseRelationships(
   bytes: Uint8Array | undefined,
@@ -244,12 +86,13 @@ function extractImageFromRun(
     heightHu,
     natWidthPx: dims.widthPx,
     natHeightPx: dims.heightPx,
-    alt: attr(docPr, 'descr') ?? attr(docPr, 'name') ?? `image.${ext}`,
+    // the description is the author's alt text: never invent one from the picture name or media file name
+    alt: attr(docPr, 'descr') ?? '',
   };
 }
 
-function parseNumberingMap(bytes: Uint8Array | undefined): Map<string, 'bullet' | 'number'> {
-  const numMap = new Map<string, 'bullet' | 'number'>();
+function parseNumberingMap(bytes: Uint8Array | undefined): NumberingKinds {
+  const numMap: NumberingKinds = new Map();
   if (!bytes) return numMap;
   try {
     const root = parseXml(decoder.decode(bytes));
@@ -277,15 +120,15 @@ function parseNumberingMap(bytes: Uint8Array | undefined): Map<string, 'bullet' 
 
 function parseParagraph(
   pEl: XmlElement,
-  styles: StyleMap,
+  styles: ParsedStyles,
   mediaByRelId: Map<string, { bytes: Uint8Array; target: string }>,
-  numberingMap: Map<string, 'bullet' | 'number'>,
+  numberingMap: NumberingKinds,
 ): DocxParagraph {
   const pPr = firstChild(pEl, 'pPr');
   const { style: ownPara, styleId } = parseParaStyle(pPr, numberingMap);
-  const baseStyle = (styleId && styles[styleId]) || styles.Normal;
+  const baseStyle = (styleId && styles.paragraph[styleId]) || styles.defaultParagraph;
   const runs: DocxRun[] = [];
-  let pageBreakBefore = ownPara.pageBreakBefore === true || baseStyle?.para.pageBreakBefore === true;
+  let pageBreakBefore = ownPara.pageBreakBefore === true || baseStyle.para.pageBreakBefore === true;
 
   for (const child of childElements(pEl)) {
     const rNodes =
@@ -295,8 +138,10 @@ function parseParagraph(
           ? childElements(child, 'r')
           : [];
     for (const rEl of rNodes) {
-      const ownRun = parseRunStyle(firstChild(rEl, 'rPr'));
-      const runStyle: DocxRunStyle = { ...baseStyle?.run, ...ownRun };
+      const rPr = firstChild(rEl, 'rPr');
+      // character style (w:rStyle) sits between the paragraph style and the run's own properties
+      const charStyle = styles.character[attr(firstChild(rPr, 'rStyle'), 'val') ?? ''];
+      const runStyle: DocxRunStyle = { ...baseStyle.run, ...charStyle, ...parseRunStyle(rPr) };
       const image = extractImageFromRun(rEl, mediaByRelId);
       if (image) runs.push({ text: '', style: runStyle, image });
 
@@ -316,19 +161,20 @@ function parseParagraph(
   return {
     kind: 'paragraph',
     style: {
-      ...baseStyle?.para,
+      ...baseStyle.para,
       ...ownPara,
       ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
     },
     runs,
+    baseRun: baseStyle.run,
   };
 }
 
 function parseTable(
   tblEl: XmlElement,
-  styles: StyleMap,
+  styles: ParsedStyles,
   mediaByRelId: Map<string, { bytes: Uint8Array; target: string }>,
-  numberingMap: Map<string, 'bullet' | 'number'>,
+  numberingMap: NumberingKinds,
 ): DocxTable {
   const rows: DocxTableRow[] = [];
   for (const trEl of childElements(tblEl, 'tr')) {
@@ -409,8 +255,8 @@ export async function parseDocxBytes(bytes: Uint8Array): Promise<DocxDocument> {
   if (!docBytes) {
     throw new Error('Invalid DOCX file: word/document.xml is missing');
   }
-  const styles = parseStyles(entries.get('word/styles.xml'));
   const numberingMap = parseNumberingMap(entries.get('word/numbering.xml'));
+  const styles = parseStyles(entries.get('word/styles.xml'), numberingMap);
   const { mediaByRelId } = parseRelationships(entries.get('word/_rels/document.xml.rels'), entries);
   const docRoot = parseXml(decoder.decode(docBytes));
   const body = firstChild(docRoot, 'body') ?? docRoot;
@@ -424,5 +270,6 @@ export async function parseDocxBytes(bytes: Uint8Array): Promise<DocxDocument> {
   return {
     pageSetup: parsePageSetup(sectPr),
     blocks,
+    defaults: styles.defaults,
   };
 }
