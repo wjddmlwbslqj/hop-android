@@ -7,6 +7,7 @@
  *    `file:print` there), and never inside dialogs, the side sheet or the presenter, which own their keys.
  */
 import { showToast } from '@/upstream/ui';
+import { isWorkspaceKeyOwned } from '../../command/workspace-key-owners';
 import { t } from '../../hop-i18n';
 import { runPrintJob } from '../../ui/print-job';
 import { DEFAULT_PRINT_CHOICE, planSlidePrint, resolvePrintChoice, type SlidePrintChoice } from '../model/slide-print-model';
@@ -33,9 +34,6 @@ export interface SlidePrint {
   mount(): void;
   destroy(): void;
 }
-
-/** Dialogs and the side sheet own their keys (Ctrl+P inside them is theirs). */
-const KEY_OWNERS = '.hop-ts-pane, .hop-sl-modal-backdrop, [role="dialog"], [aria-modal="true"], #hop-slide-presenter';
 
 export function createSlidePrint(deps: SlidePrintDeps): SlidePrint {
   let busy = false;
@@ -116,13 +114,12 @@ export function createSlidePrint(deps: SlidePrintDeps): SlidePrint {
     const mod = e.ctrlKey || e.metaKey;
     // `code` as well: on a Korean layout `key` is a jamo, not "p"
     if (!mod || e.altKey || e.shiftKey || !(e.key.toLowerCase() === 'p' || e.code === 'KeyP')) return;
-    const target = e.target as Element | null;
     if (busy) {
       // the dialog (or a job being prepared) is up: keep the browser's own print away from it
       e.preventDefault();
       return;
     }
-    if (target?.closest?.(KEY_OWNERS)) return;
+    if (isWorkspaceKeyOwned(e.target)) return;
     e.preventDefault();
     void open();
   };

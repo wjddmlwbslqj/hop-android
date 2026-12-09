@@ -101,13 +101,18 @@ const STYLE_TYPES: Record<string, 'string' | 'number' | 'boolean'> = {
 const ALIGN: Record<string, readonly string[]> = { hAlign: ['left', 'center', 'right'], vAlign: ['top', 'middle', 'bottom'] };
 const BORDER_STYLES = ['thin', 'medium', 'double'];
 
+/** Excel's own font size range; NaN / Infinity from a forged payload are dropped. */
+function clampFontSize(pt: number): number | null {
+  return Number.isFinite(pt) ? Math.min(409, Math.max(1, pt)) : null;
+}
+
 function sanitizeBorders(value: unknown): CellStyle['borders'] | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const out: NonNullable<CellStyle['borders']> = {};
   for (const side of ['top', 'right', 'bottom', 'left'] as const) {
     const b = (value as Record<string, { style?: unknown; color?: unknown } | undefined>)[side];
     if (!b || !BORDER_STYLES.includes(String(b.style))) continue;
-    out[side] = { style: b.style as 'thin', ...(typeof b.color === 'string' ? { color: b.color } : {}) };
+    out[side] = { style: b.style as 'thin', ...(typeof b.color === 'string' && SAFE_COLOR.test(b.color) ? { color: b.color } : {}) };
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -119,8 +124,10 @@ function sanitizeStyle(value: unknown): CellStyle | undefined {
   for (const [key, type] of Object.entries(STYLE_TYPES)) {
     const v = (value as Record<string, unknown>)[key];
     if (typeof v !== type || (ALIGN[key] && !ALIGN[key].includes(v as string))) continue;
-    out[key] = v;
+    if ((key === 'color' || key === 'bg') && !SAFE_COLOR.test(v as string)) continue;
+    out[key] = key === 'fontSizePt' ? clampFontSize(v as number) : v;
   }
+  if (out.fontSizePt === null) delete out.fontSizePt;
   const borders = sanitizeBorders((value as Record<string, unknown>).borders);
   if (borders) out.borders = borders;
   return Object.keys(out).length ? (out as CellStyle) : undefined;

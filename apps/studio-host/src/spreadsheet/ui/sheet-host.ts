@@ -83,8 +83,9 @@ export function mountSheetHost(options: SheetHostOptions): SheetHostController {
   insights.mount(root, status.sheetBar);
   ctx.studioRoot?.appendChild(root);
 
-  const unbindFind = bindFindShortcuts(root, () => ctx.parts.find);
-  const unbindPrint = bindPrintShortcut(root, (scope) => void actions.tools.print(scope));
+  const keyScope = { win: window, isActive: () => ctx.state.visible };
+  const unbindFind = bindFindShortcuts(keyScope, () => ctx.parts.find);
+  const unbindPrint = bindPrintShortcut(keyScope, (scope) => void actions.tools.print(scope));
   const unbindClipboard = bindGridClipboard(grid.scrollEl, actions.data.clipboard);
   const unobserveResize = observeGridResize(grid);
   const runCommand = createCommandRunner(ctx, actions);

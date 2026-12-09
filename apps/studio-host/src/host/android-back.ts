@@ -1,6 +1,6 @@
 /**
  * Android hardware Back closes the topmost HOP overlay first (mob-13); with nothing open the WebView keeps its
- * existing behaviour. Thin DOM glue over `core/back-stack.ts`: a MutationObserver lists the visible overlays,
+ * existing behaviour. Thin DOM glue over `core/back-stack.ts`: a MutationObserver (filtered to overlay changes) lists the visible overlays,
  * popstate closes the topmost one with its own close button (or Escape, which every listed overlay handles).
  * `window.__hopHandleBack()` is the same action for a native onBackPressed hook (returns true when consumed).
  */
@@ -25,14 +25,56 @@ export const BACK_OVERLAYS: readonly BackOverlaySpec[] = [
   { key: 'slide-find', selector: '.hop-sf-bar' },
   { key: 'slide-sorter', selector: '#hop-slide-sorter' },
   { key: 'slideshow', selector: '#hop-slideshow-overlay' },
+  { key: 'slide-presenter', selector: '#hop-slide-presenter' },
+  { key: 'headings', selector: '#hop-headings-panel', close: '.hop-hp-close' },
+  { key: 'selection-pane', selector: '#hop-selection-pane', close: '.hop-sp-close' },
   { key: 'slide-dialog', selector: '.hop-sl-dialog-backdrop', close: '.hop-sl-dialog-close' },
   { key: 'slide-print', selector: '#hop-slide-print-dialog' },
   { key: 'doc-canvas-dialog', selector: '.hop-dc-backdrop' },
   { key: 'word-count', selector: '#hop-word-count-backdrop', close: '.hop-wc-close' },
   { key: 'theme', selector: '#hop-theme-backdrop' },
   { key: 'tell-me', selector: '#hop-tell-me-backdrop' },
+  { key: 'doc-to-deck', selector: '#hop-doc-to-deck-backdrop', close: '.hop-d2d-close' },
   { key: 'modal', selector: '.modal-overlay', close: '.dialog-close' },
 ];
+
+const OVERLAY_SELECTOR = BACK_OVERLAYS.map((spec) => spec.selector).join(', ');
+
+/** Duck-typed DOM node so the filter is testable without a DOM. */
+interface NodeLike {
+  nodeType: number;
+  matches?(selector: string): boolean;
+  querySelector?(selector: string): unknown;
+}
+
+interface MutationLike {
+  type: string;
+  attributeName?: string | null;
+  target: NodeLike;
+  addedNodes: ArrayLike<NodeLike>;
+  removedNodes: ArrayLike<NodeLike>;
+}
+
+const ELEMENT_NODE = 1;
+
+function isOverlay(node: NodeLike): boolean {
+  return node.nodeType === ELEMENT_NODE && Boolean(node.matches?.(OVERLAY_SELECTOR));
+}
+
+function holdsOverlay(node: NodeLike): boolean {
+  return isOverlay(node) || (node.nodeType === ELEMENT_NODE && Boolean(node.querySelector?.(OVERLAY_SELECTOR)));
+}
+
+/**
+ * Only mutations that can show or hide a listed overlay re-sync the Back stack. Grid scrolling, cell styling and
+ * object drags change `style` / `class` on every frame; they touch no overlay and are dropped here, before any
+ * document-wide query or layout read. A `style` change counts only on the overlay itself: no overlay is shown or
+ * hidden through an ancestor's inline style.
+ */
+export function isBackRelevantMutation(m: MutationLike): boolean {
+  if (m.type === 'attributes') return m.attributeName === 'style' ? isOverlay(m.target) : holdsOverlay(m.target);
+  return Array.prototype.some.call(m.addedNodes, holdsOverlay) || Array.prototype.some.call(m.removedNodes, holdsOverlay);
+}
 
 function isShown(el: Element): boolean {
   return !(el as HTMLElement).hidden && el.getClientRects().length > 0;
@@ -77,7 +119,9 @@ export function installAndroidBackHandler(win: Window = window): () => void {
       stack.sync(visibleKeys(doc));
     });
   };
-  const observer = new MutationObserver(schedule);
+  const observer = new MutationObserver((records) => {
+    if (!scheduled && records.some(isBackRelevantMutation)) schedule();
+  });
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class', 'style', 'data-view-mode'] });
   const onPop = () => {
     stack.onPopState();
