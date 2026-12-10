@@ -712,6 +712,16 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    private val sharedFilesKept = 7
+
+    private fun pruneSharedFiles(shareDir: File) {
+      shareDir.listFiles()
+        ?.filter { it.isFile }
+        ?.sortedByDescending { it.lastModified() }
+        ?.drop(sharedFilesKept)
+        ?.forEach { it.delete() }
+    }
+
     @JavascriptInterface
     fun shareBase64File(
       base64Data: String,
@@ -722,6 +732,7 @@ class MainActivity : TauriActivity() {
       return try {
         val safeName = File(fileName).name.ifBlank { "document" }
         val shareDir = File(cacheDir, "shared").apply { mkdirs() }
+        pruneSharedFiles(shareDir)
         val targetFile = File(shareDir, safeName)
         targetFile.writeBytes(Base64.decode(base64Data, Base64.DEFAULT))
         val contentUri = FileProvider.getUriForFile(

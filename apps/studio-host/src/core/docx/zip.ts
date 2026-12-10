@@ -1,3 +1,16 @@
+import { mapLimited } from '../map-limited';
+import {
+  compressDeflateRaw,
+  concatChunks,
+  inflateRawBounded,
+  InflateBudget,
+  MAX_ENTRY_UNCOMPRESSED_BYTES,
+  MAX_TOTAL_UNCOMPRESSED_BYTES,
+  ZipLimitError,
+} from './zip-streams';
+
+export { MAX_ENTRY_UNCOMPRESSED_BYTES, MAX_TOTAL_UNCOMPRESSED_BYTES, ZipLimitError };
+
 export interface ZipEntryInput {
   name: string;
   data: Uint8Array;
@@ -7,6 +20,11 @@ const LOCAL_FILE_SIG = 0x04034b50;
 const CENTRAL_DIR_SIG = 0x02014b50;
 const EOCD_SIG = 0x06054b50;
 const UTF8_FLAG = 0x0800;
+const EOCD_SIZE = 22;
+const CD_HEADER_SIZE = 46;
+const LOCAL_HEADER_SIZE = 30;
+const MAX_COMMENT_SIZE = 0xffff;
+const ZIP_CONCURRENCY = 6;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -41,145 +59,168 @@ export function isZipBytes(bytes: Uint8Array): boolean {
   );
 }
 
-async function runStream(
-  StreamCtor: typeof CompressionStream | typeof DecompressionStream,
-  format: 'deflate-raw',
-  input: Uint8Array,
-): Promise<Uint8Array> {
-  const copy = new Uint8Array(input.byteLength);
-  copy.set(input);
-  const stream = new Blob([copy]).stream().pipeThrough(new StreamCtor(format));
-  const buffer = await new Response(stream).arrayBuffer();
-  return new Uint8Array(buffer);
+interface CentralDirectory {
+  offset: number;
+  end: number;
+  totalEntries: number;
 }
 
-async function compressDeflateRaw(data: Uint8Array): Promise<Uint8Array | null> {
-  if (data.byteLength <= 64 || typeof CompressionStream !== 'function') return null;
-  try {
-    const compressed = await runStream(CompressionStream, 'deflate-raw', data);
-    return compressed.byteLength < data.byteLength ? compressed : null;
-  } catch {
-    return null;
+interface CentralEntry {
+  name: string;
+  method: number;
+  compressedSize: number;
+  uncompressedSize: number;
+  localOffset: number;
+}
+
+function corrupt(detail: string): Error {
+  return new Error(`Invalid ZIP archive: ${detail}`);
+}
+
+function directoryAt(view: DataView, offset: number): CentralDirectory | null {
+  if (view.getUint32(offset, true) !== EOCD_SIG) return null;
+  const commentLen = view.getUint16(offset + 20, true);
+  if (offset + EOCD_SIZE + commentLen !== view.byteLength) return null;
+  const totalEntries = view.getUint16(offset + 10, true);
+  const cdSize = view.getUint32(offset + 12, true);
+  const cdOffset = view.getUint32(offset + 16, true);
+  if (cdOffset + cdSize > offset) return null;
+  if (totalEntries > 0 && (cdOffset + 4 > offset || view.getUint32(cdOffset, true) !== CENTRAL_DIR_SIG)) return null;
+  return { offset: cdOffset, end: cdOffset + cdSize, totalEntries };
+}
+
+function findCentralDirectory(view: DataView): CentralDirectory {
+  const minOffset = Math.max(0, view.byteLength - EOCD_SIZE - MAX_COMMENT_SIZE);
+  for (let offset = view.byteLength - EOCD_SIZE; offset >= minOffset; offset -= 1) {
+    const directory = directoryAt(view, offset);
+    if (directory) return directory;
   }
+  throw corrupt('end of central directory not found');
 }
 
-async function decompressDeflateRaw(data: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream !== 'function') {
-    throw new Error('DecompressionStream is not available to read deflated DOCX entries');
-  }
-  return runStream(DecompressionStream, 'deflate-raw', data);
-}
-
-function findEocdOffset(bytes: Uint8Array, view: DataView): number {
-  const minOffset = Math.max(0, bytes.length - 65557);
-  for (let offset = bytes.length - 22; offset >= minOffset; offset -= 1) {
-    if (view.getUint32(offset, true) === EOCD_SIG) return offset;
-  }
-  throw new Error('Invalid ZIP archive: end of central directory not found');
-}
-
-export async function readZipEntries(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
-  const entries = new Map<string, Uint8Array>();
-  if (bytes.length < 22) return entries;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const eocd = findEocdOffset(bytes, view);
-  const totalEntries = view.getUint16(eocd + 10, true);
-  const cdOffset = view.getUint32(eocd + 16, true);
-
-  let cursor = cdOffset;
-  for (let i = 0; i < totalEntries; i += 1) {
-    if (cursor + 46 > bytes.length || view.getUint32(cursor, true) !== CENTRAL_DIR_SIG) {
-      throw new Error('Invalid ZIP archive: corrupt central directory header');
+function readCentralEntries(bytes: Uint8Array, view: DataView, directory: CentralDirectory): CentralEntry[] {
+  const entries: CentralEntry[] = [];
+  let cursor = directory.offset;
+  for (let i = 0; i < directory.totalEntries; i += 1) {
+    if (cursor + CD_HEADER_SIZE > directory.end || view.getUint32(cursor, true) !== CENTRAL_DIR_SIG) {
+      throw corrupt('corrupt central directory header');
     }
-    const method = view.getUint16(cursor + 10, true);
-    const compressedSize = view.getUint32(cursor + 20, true);
     const nameLen = view.getUint16(cursor + 28, true);
-    const extraLen = view.getUint16(cursor + 30, true);
-    const commentLen = view.getUint16(cursor + 32, true);
-    const localOffset = view.getUint32(cursor + 42, true);
-    const name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen));
-    cursor += 46 + nameLen + extraLen + commentLen;
-
-    if (name.endsWith('/')) continue;
-    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== LOCAL_FILE_SIG) {
-      throw new Error(`Invalid ZIP archive: corrupt local header for ${name}`);
-    }
-    const localNameLen = view.getUint16(localOffset + 26, true);
-    const localExtraLen = view.getUint16(localOffset + 28, true);
-    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
-    const rawSlice = bytes.subarray(dataStart, dataStart + compressedSize);
-    if (method === 0) {
-      entries.set(name, rawSlice.slice());
-    } else if (method === 8) {
-      entries.set(name, await decompressDeflateRaw(rawSlice));
-    } else {
-      throw new Error(`Unsupported ZIP compression method ${method} for ${name}`);
-    }
+    const next = cursor + CD_HEADER_SIZE + nameLen + view.getUint16(cursor + 30, true) + view.getUint16(cursor + 32, true);
+    if (next > directory.end) throw corrupt('central directory entry overruns the directory');
+    entries.push({
+      name: decoder.decode(bytes.subarray(cursor + CD_HEADER_SIZE, cursor + CD_HEADER_SIZE + nameLen)),
+      method: view.getUint16(cursor + 10, true),
+      compressedSize: view.getUint32(cursor + 20, true),
+      uncompressedSize: view.getUint32(cursor + 24, true),
+      localOffset: view.getUint32(cursor + 42, true),
+    });
+    cursor = next;
   }
   return entries;
 }
 
-function concatChunks(chunks: Uint8Array[], totalLength: number): Uint8Array {
-  const out = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
+function assertDeclaredSizes(entries: readonly CentralEntry[]): void {
+  let total = 0;
+  for (const entry of entries) {
+    total += entry.uncompressedSize;
+    if (entry.uncompressedSize > MAX_ENTRY_UNCOMPRESSED_BYTES || total > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new ZipLimitError(entry.name);
+    }
   }
-  return out;
+}
+
+function entryPayload(bytes: Uint8Array, view: DataView, entry: CentralEntry, dataEnd: number): Uint8Array {
+  const { localOffset, name } = entry;
+  if (localOffset + LOCAL_HEADER_SIZE > dataEnd || view.getUint32(localOffset, true) !== LOCAL_FILE_SIG) {
+    throw corrupt(`corrupt local header for ${name}`);
+  }
+  const dataStart = localOffset + LOCAL_HEADER_SIZE + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+  if (dataStart + entry.compressedSize > dataEnd) throw corrupt(`data of ${name} overruns the archive`);
+  return bytes.subarray(dataStart, dataStart + entry.compressedSize);
+}
+
+async function entryData(payload: Uint8Array, entry: CentralEntry, budget: InflateBudget): Promise<Uint8Array> {
+  if (entry.method === 0) {
+    if (payload.byteLength > MAX_ENTRY_UNCOMPRESSED_BYTES) throw new ZipLimitError(entry.name);
+    budget.take(entry.name, payload.byteLength);
+    return payload.slice();
+  }
+  if (entry.method === 8) return inflateRawBounded(payload, entry.name, budget);
+  throw new Error(`Unsupported ZIP compression method ${entry.method} for ${entry.name}`);
+}
+
+export async function readZipEntries(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
+  const entries = new Map<string, Uint8Array>();
+  if (bytes.length < EOCD_SIZE) return entries;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const directory = findCentralDirectory(view);
+  const files = readCentralEntries(bytes, view, directory).filter((entry) => !entry.name.endsWith('/'));
+  assertDeclaredSizes(files);
+  const payloads = files.map((entry) => entryPayload(bytes, view, entry, directory.offset));
+  const budget = new InflateBudget();
+  const contents = await mapLimited(files, ZIP_CONCURRENCY, (entry, index) => entryData(payloads[index], entry, budget));
+  files.forEach((entry, index) => entries.set(entry.name, contents[index]));
+  return entries;
+}
+
+function localHeader(nameBytes: Uint8Array, method: number, crc: number, payloadSize: number, size: number): Uint8Array {
+  const local = new Uint8Array(LOCAL_HEADER_SIZE + nameBytes.length);
+  const lv = new DataView(local.buffer);
+  lv.setUint32(0, LOCAL_FILE_SIG, true);
+  lv.setUint16(4, 20, true);
+  lv.setUint16(6, UTF8_FLAG, true);
+  lv.setUint16(8, method, true);
+  lv.setUint16(10, 0x0000, true);
+  lv.setUint16(12, 0x5421, true);
+  lv.setUint32(14, crc, true);
+  lv.setUint32(18, payloadSize, true);
+  lv.setUint32(22, size, true);
+  lv.setUint16(26, nameBytes.length, true);
+  local.set(nameBytes, LOCAL_HEADER_SIZE);
+  return local;
+}
+
+function centralHeader(local: Uint8Array, nameBytes: Uint8Array, localOffset: number): Uint8Array {
+  const cd = new Uint8Array(CD_HEADER_SIZE + nameBytes.length);
+  const cv = new DataView(cd.buffer);
+  const lv = new DataView(local.buffer, local.byteOffset, local.byteLength);
+  cv.setUint32(0, CENTRAL_DIR_SIG, true);
+  cv.setUint16(4, 20, true);
+  cv.setUint16(6, 20, true);
+  cv.setUint16(8, UTF8_FLAG, true);
+  cv.setUint16(10, lv.getUint16(8, true), true);
+  cv.setUint16(12, 0x0000, true);
+  cv.setUint16(14, 0x5421, true);
+  cv.setUint32(16, lv.getUint32(14, true), true);
+  cv.setUint32(20, lv.getUint32(18, true), true);
+  cv.setUint32(24, lv.getUint32(22, true), true);
+  cv.setUint16(28, nameBytes.length, true);
+  cv.setUint32(42, localOffset, true);
+  cd.set(nameBytes, CD_HEADER_SIZE);
+  return cd;
 }
 
 export async function writeZipEntries(entries: readonly ZipEntryInput[]): Promise<Uint8Array> {
+  const deflated = await mapLimited(entries, ZIP_CONCURRENCY, (entry) => compressDeflateRaw(entry.data));
   const localChunks: Uint8Array[] = [];
   const cdChunks: Uint8Array[] = [];
   let localOffset = 0;
   let cdLength = 0;
 
-  for (const entry of entries) {
+  entries.forEach((entry, index) => {
     const nameBytes = encoder.encode(entry.name);
-    const deflated = await compressDeflateRaw(entry.data);
-    const method = deflated ? 8 : 0;
-    const payload = deflated ?? entry.data;
-    const crc = crc32(entry.data);
-
-    const local = new Uint8Array(30 + nameBytes.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, LOCAL_FILE_SIG, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint16(6, UTF8_FLAG, true);
-    lv.setUint16(8, method, true);
-    lv.setUint16(10, 0x0000, true);
-    lv.setUint16(12, 0x5421, true);
-    lv.setUint32(14, crc, true);
-    lv.setUint32(18, payload.byteLength, true);
-    lv.setUint32(22, entry.data.byteLength, true);
-    lv.setUint16(26, nameBytes.length, true);
-    local.set(nameBytes, 30);
-
+    const payload = deflated[index] ?? entry.data;
+    const method = deflated[index] ? 8 : 0;
+    const local = localHeader(nameBytes, method, crc32(entry.data), payload.byteLength, entry.data.byteLength);
+    const cd = centralHeader(local, nameBytes, localOffset);
     localChunks.push(local, payload);
-
-    const cd = new Uint8Array(46 + nameBytes.length);
-    const cv = new DataView(cd.buffer);
-    cv.setUint32(0, CENTRAL_DIR_SIG, true);
-    cv.setUint16(4, 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint16(8, UTF8_FLAG, true);
-    cv.setUint16(10, method, true);
-    cv.setUint16(12, 0x0000, true);
-    cv.setUint16(14, 0x5421, true);
-    cv.setUint32(16, crc, true);
-    cv.setUint32(20, payload.byteLength, true);
-    cv.setUint32(24, entry.data.byteLength, true);
-    cv.setUint16(28, nameBytes.length, true);
-    cv.setUint32(42, localOffset, true);
-    cd.set(nameBytes, 46);
-
     cdChunks.push(cd);
     cdLength += cd.byteLength;
     localOffset += local.byteLength + payload.byteLength;
-  }
+  });
 
-  const eocd = new Uint8Array(22);
+  const eocd = new Uint8Array(EOCD_SIZE);
   const ev = new DataView(eocd.buffer);
   ev.setUint32(0, EOCD_SIG, true);
   ev.setUint16(8, entries.length, true);
@@ -187,5 +228,5 @@ export async function writeZipEntries(entries: readonly ZipEntryInput[]): Promis
   ev.setUint32(12, cdLength, true);
   ev.setUint32(16, localOffset, true);
 
-  return concatChunks([...localChunks, ...cdChunks, eocd], localOffset + cdLength + 22);
+  return concatChunks([...localChunks, ...cdChunks, eocd], localOffset + cdLength + EOCD_SIZE);
 }

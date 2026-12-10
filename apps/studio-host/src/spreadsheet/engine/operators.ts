@@ -17,11 +17,32 @@ export function applyPercent(value: CellValue): CellValue {
   return n === null ? err('#VALUE!') : n / 100;
 }
 
+type Comparable = number | string | boolean;
+
+const TYPE_RANK: Record<'number' | 'string' | 'boolean', number> = { number: 0, string: 1, boolean: 2 };
+
+function blankAs(other: CellValue): Comparable {
+  if (typeof other === 'string') return '';
+  if (typeof other === 'boolean') return false;
+  return 0;
+}
+
+function comparable(value: CellValue, other: CellValue): Comparable {
+  if (value === null) return blankAs(other);
+  if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') return value;
+  return toText(value);
+}
+
+function orderOf(left: Comparable, right: Comparable): number {
+  const leftType = typeof left as keyof typeof TYPE_RANK;
+  const rightType = typeof right as keyof typeof TYPE_RANK;
+  if (leftType !== rightType) return TYPE_RANK[leftType] - TYPE_RANK[rightType];
+  if (leftType === 'string') return (left as string).toLowerCase().localeCompare((right as string).toLowerCase());
+  return Number(left) - Number(right);
+}
+
 function compare(op: string, left: CellValue, right: CellValue): boolean {
-  const cmp =
-    typeof left === 'number' && typeof right === 'number'
-      ? left - right
-      : toText(left).toLowerCase().localeCompare(toText(right).toLowerCase());
+  const cmp = orderOf(comparable(left, right), comparable(right, left));
   if (op === '=') return cmp === 0;
   if (op === '<>') return cmp !== 0;
   if (op === '<') return cmp < 0;

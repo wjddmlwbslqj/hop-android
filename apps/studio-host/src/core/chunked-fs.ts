@@ -31,7 +31,7 @@ export async function readFileInChunks(path: string, knownSize?: number): Promis
       while (offset < bytes.byteLength) {
         const chunk = bytes.subarray(offset, offset + FILE_IO_CHUNK_SIZE);
         const read = await file.read(chunk);
-        if (read === null) break;
+        if (read === null || read <= 0) break;
         hash = hashBytes(chunk.subarray(0, read), hash);
         offset += read;
       }
@@ -45,7 +45,7 @@ export async function readFileInChunks(path: string, knownSize?: number): Promis
     while (true) {
       const buffer = new Uint8Array(FILE_IO_CHUNK_SIZE);
       const read = await file.read(buffer);
-      if (read === null) break;
+      if (read === null || read <= 0) break;
       const chunk = buffer.slice(0, read);
       hash = hashBytes(chunk, hash);
       chunks.push(chunk);

@@ -85,6 +85,9 @@ class MainActivity : TauriActivity() {
     assert.match(activity, /cacheContentUriSync/);
     assert.match(activity, /openExternalUrl/);
     assert.match(activity, /shareBase64File/);
+    assert.match(activity, /private val sharedFilesKept = 7/);
+    assert.match(activity, /pruneSharedFiles\(shareDir\)\n\s*val targetFile = File\(shareDir, safeName\)/);
+    assert.match(activity, /sortedByDescending \{ it\.lastModified\(\) \}\s*\?\.drop\(sharedFilesKept\)/);
     assert.match(activity, /printWebView/);
     assert.match(activity, /writeClipboard/);
     assert.match(activity, /readClipboardJson/);
