@@ -1,13 +1,23 @@
 import { openOrShareFileOnAndroid } from '../../core/android-bridge';
+import { isZipBytes } from '../../core/docx/zip';
 import { detectDesktopPlatform } from '../../core/platform';
 import { t } from '../../hop-i18n';
 import { exportSheetToDelimited, parseDelimitedToWorkbook } from '../io/csv-codec';
+import { isXlsOle2Bytes } from '../io/spreadsheet-files';
 import { readXlsx } from '../io/xlsx-read';
 import { writeXlsx } from '../io/xlsx-write';
 import type { Workbook } from '../engine/workbook-model';
 import { createForeignNotices } from './sheet-foreign-notice';
 import { decodeCsvAs, decodeCsvBytes, encodeCsvText, type CsvEncoding } from './csv-decode';
 import type { SheetHostContext } from './sheet-host-context';
+import {
+  XLS_MIME,
+  convertedFileName,
+  exportWorkbookAsXls,
+  openXlsWorkbook,
+  sheetConversionTarget,
+  showConversionNotices,
+} from './sheet-format-convert';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const CSV_MIME = 'text/csv;charset=utf-8';
@@ -28,7 +38,11 @@ export interface FileActions {
   /** `bom: true` writes UTF-8 with a byte order mark (older spreadsheet apps need it for Hangul). */
   exportCsv(opts?: { bom?: boolean }): void;
   exportXlsxBytes(): Promise<Uint8Array>;
-  /** Parse `.csv` / `.tsv` / `.xlsx` bytes into a workbook (does not touch the host). */
+  /** Save as the counterpart format: `.xls` from `.xlsx`/new workbooks, `.xlsx` from `.xls`; lossy content is listed. */
+  convertFormat(): Promise<void>;
+  /** Extension `convertFormat` saves to, for the menu label. */
+  conversionTarget(): 'xls' | 'xlsx';
+  /** Parse `.csv` / `.tsv` / `.xlsx` / `.xls` bytes into a workbook (does not touch the host). */
   readWorkbook(bytes: Uint8Array, fileName: string): Promise<Workbook>;
 }
 
@@ -45,7 +59,7 @@ export function createFileActions(ctx: SheetHostContext): FileActions {
     async exportXlsx() {
       const wb = ctx.state.workbook;
       // A workbook opened from book.csv saves as book.xlsx, not book.csv.xlsx.
-      const fileName = await notices.resolveSaveName(wb, `${wb.title.replace(/\.(xlsx|csv|tsv)$/i, '') || 'sheet'}.xlsx`);
+      const fileName = await notices.resolveSaveName(wb, `${wb.title.replace(/\.(xlsx|xls|csv|tsv)$/i, '') || 'sheet'}.xlsx`);
       if (fileName === null) return;
       // Edits made while the file is written belong to no saved file: only the snapshotted version is clean.
       const snapshotVersion = ctx.state.version;
@@ -58,14 +72,27 @@ export function createFileActions(ctx: SheetHostContext): FileActions {
     },
     exportCsv(opts) {
       const bytes = encodeCsvText(exportSheetToDelimited(ctx.sheet(), ','), opts?.bom === true);
-      const base = ctx.state.workbook.title.replace(/\.(xlsx|csv|tsv)$/i, '') || 'sheet';
+      const base = ctx.state.workbook.title.replace(/\.(xlsx|xls|csv|tsv)$/i, '') || 'sheet';
       deliver(bytes, `${base}.csv`, CSV_MIME);
     },
     exportXlsxBytes: async () => (await writeXlsx(ctx.state.workbook)).bytes,
+    conversionTarget: () => sheetConversionTarget(ctx.state.workbook.title),
+    async convertFormat() {
+      const wb = ctx.state.workbook;
+      if (sheetConversionTarget(wb.title) === 'xlsx') {
+        const { bytes, report } = await writeXlsx(wb);
+        deliver(bytes, convertedFileName(wb.title, 'xlsx'), XLSX_MIME, !notices.afterWrite(report));
+        return;
+      }
+      const result = exportWorkbookAsXls(wb);
+      deliver(result.bytes, result.fileName, XLS_MIME, result.notices.length === 0);
+      showConversionNotices('hop.xlsLegacy.convertNotice', result.notices, { name: result.fileName });
+    },
     async readWorkbook(bytes, fileName) {
       notices.reset();
       const lower = fileName.toLowerCase();
       if (lower.endsWith('.csv') || lower.endsWith('.tsv')) return readDelimited(ctx, bytes, fileName);
+      if (isXlsOle2Bytes(bytes) || (lower.endsWith('.xls') && !isZipBytes(bytes))) return openXlsWorkbook(bytes, fileName);
       const { workbook } = await readXlsx(bytes, fileName);
       notices.afterOpen(workbook);
       return workbook;

@@ -66,7 +66,12 @@ function csvBomPill(cb: SheetRibbonCallbacks): HTMLButtonElement {
   return pill;
 }
 
-function buildQuickRow(cb: SheetRibbonCallbacks): HTMLDivElement {
+function labelConvertPill(pill: HTMLButtonElement, target: 'xls' | 'xlsx'): void {
+  pill.textContent = t('hop.xlsLegacy.convertPill', { ext: target });
+  pill.title = t('hop.xlsLegacy.convertTip', { ext: target });
+}
+
+function buildQuickRow(cb: SheetRibbonCallbacks, convertPill: HTMLButtonElement): HTMLDivElement {
   const quickRow = document.createElement('div');
   quickRow.className = 'hop-sh-quick';
   // mousedown must not move the focus off the grid: Esc in the palette returns it to the cell the user was on
@@ -77,6 +82,7 @@ function buildQuickRow(cb: SheetRibbonCallbacks): HTMLDivElement {
     mkPill(`💾 ${t('hop.sheet.exportXlsx')}`, cb.onExportXlsx, true, 'export-xlsx'),
     mkPill('CSV', cb.onExportCsv, false, 'export-csv'),
     csvBomPill(cb),
+    convertPill,
     mkPill(`📄 ${t('hop.sheet.insertToDoc')}`, cb.onInsertTableIntoDoc, false, 'insert-to-doc'),
     mkPill(`🖨 ${t('hop.sheetPrint.pill')}`, () => cb.onPrint('sheet'), false, 'print-pill'),
     tellMe,
@@ -95,7 +101,9 @@ export function createSheetRibbon(cb: SheetRibbonCallbacks): SheetRibbonControll
   const tabsRow = document.createElement('div');
   tabsRow.className = 'hop-sh-tabs';
   tabsRow.setAttribute('role', 'tablist');
-  tabStrip.append(tabsRow, buildQuickRow(cb));
+  const convertPill = mkPill('', cb.onConvertFormat, false, 'convert-format');
+  labelConvertPill(convertPill, 'xls');
+  tabStrip.append(tabsRow, buildQuickRow(cb, convertPill));
 
   const body = document.createElement('div');
   body.className = 'hop-sh-ribbon-body';
@@ -146,6 +154,7 @@ export function createSheetRibbon(cb: SheetRibbonCallbacks): SheetRibbonControll
       if (style?.color) home.textColor.value = style.color;
       if (style?.bg) home.fillColor.value = style.bg;
       if (state?.showFormulas !== undefined) formulas.showFormulas.classList.toggle('is-active', state.showFormulas);
+      if (state?.conversionTarget) labelConvertPill(convertPill, state.conversionTarget);
       if (state?.chartKind && insert.kindSelect.value !== state.chartKind) insert.kindSelect.value = state.chartKind;
     },
     syncViewModes(state) {
