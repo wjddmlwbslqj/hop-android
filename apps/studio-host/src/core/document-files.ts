@@ -6,7 +6,7 @@ export function isContentUri(value: string): boolean {
 
 export function detectDocumentFormatFromName(value: string): DocumentFormat {
   const clean = value.trim().split(/[?#]/, 1)[0]?.toLowerCase() ?? '';
-  if (clean.endsWith('.docx')) return 'docx';
+  if (clean.endsWith('.docx') || clean.endsWith('.doc')) return 'docx';
   if (clean.endsWith('.hwpx')) return 'hwpx';
   return 'hwp';
 }
@@ -14,7 +14,12 @@ export function detectDocumentFormatFromName(value: string): DocumentFormat {
 export function isSupportedDocumentPath(value: string): boolean {
   if (isContentUri(value)) return true;
   const clean = value.trim().split(/[?#]/, 1)[0]?.toLowerCase() ?? '';
-  return clean.endsWith('.hwp') || clean.endsWith('.hwpx') || clean.endsWith('.docx');
+  return clean.endsWith('.hwp') || clean.endsWith('.hwpx') || clean.endsWith('.docx') || clean.endsWith('.doc');
+}
+
+/** Word 97-2003 binary name; such a file is edited through the DOCX pipeline and must not be saved back as ZIP. */
+export function isLegacyWordDocName(value: string): boolean {
+  return (value.trim().split(/[?#]/, 1)[0]?.toLowerCase() ?? '').endsWith('.doc');
 }
 
 export function hasSupportedDocumentPath(paths: string[]): boolean {

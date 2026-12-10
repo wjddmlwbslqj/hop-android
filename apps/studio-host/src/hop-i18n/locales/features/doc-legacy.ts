@@ -1,0 +1,41 @@
+import { defineFeatureCatalog } from '../define';
+
+// Word 97-2003(.doc) 읽기/쓰기에서 옮기지 못한 내용 안내와 오류 (core/doc)
+export const { ko, en } = defineFeatureCatalog(
+  {
+    'hop.docLegacy.readKeepsTextOnly': '.doc 파일에서는 본문 텍스트, 문단 나누기, 쪽 나누기 문자만 가져왔습니다. 글꼴, 글자 서식, 문단 서식(문단 앞 쪽 나누기 포함), 스타일은 가져오지 않았습니다.',
+    'hop.docLegacy.readTablesAsText': '표 셀 {count}개는 탭으로 구분한 텍스트로 바꿨습니다.',
+    'hop.docLegacy.readTablesAsText.one': '표 셀 {count}개는 탭으로 구분한 텍스트로 바꿨습니다.',
+    'hop.docLegacy.readPicturesDropped': '그림 {count}개는 가져오지 않았습니다.',
+    'hop.docLegacy.readPicturesDropped.one': '그림 {count}개는 가져오지 않았습니다.',
+    'hop.docLegacy.readFieldsAsResult': '필드 {count}개는 표시된 결과 텍스트만 남겼습니다.',
+    'hop.docLegacy.readFieldsAsResult.one': '필드 {count}개는 표시된 결과 텍스트만 남겼습니다.',
+    'hop.docLegacy.readNotesDropped': '머리말·꼬리말, 각주·미주, 메모는 가져오지 않았습니다.',
+    'hop.docLegacy.writeKeepsTextAndEmphasis': '.doc에는 텍스트, 문단·쪽 나누기, 굵게·기울임·밑줄만 저장했습니다. 글꼴, 크기, 색, 정렬, 간격, 목록, 스타일은 저장하지 않았습니다.',
+    'hop.docLegacy.writeTablesFlattened': '표 {count}개는 셀 내용을 차례대로 문단으로 풀어 저장했습니다.',
+    'hop.docLegacy.writeTablesFlattened.one': '표 {count}개는 셀 내용을 차례대로 문단으로 풀어 저장했습니다.',
+    'hop.docLegacy.writePicturesDropped': '이미지 {count}개는 저장하지 않았습니다.',
+    'hop.docLegacy.writePicturesDropped.one': '이미지 {count}개는 저장하지 않았습니다.',
+    'hop.docLegacy.errorNotWord97': 'Word 97-2003 형식의 .doc 파일이 아니어서 열 수 없습니다. (Word 95 이전 형식은 지원하지 않습니다)',
+    'hop.docLegacy.errorEncrypted': '암호가 걸린 .doc 파일은 열 수 없습니다.',
+    'hop.docLegacy.errorCorrupt': '.doc 파일 구조를 읽을 수 없습니다. 파일이 손상되었을 수 있습니다.',
+  },
+  {
+    'hop.docLegacy.readKeepsTextOnly': 'Only the body text, paragraph breaks, and page-break characters were imported from the .doc file. Fonts, character formatting, paragraph formatting (including page break before), and styles were not imported.',
+    'hop.docLegacy.readTablesAsText': '{count} table cells were turned into tab-separated text.',
+    'hop.docLegacy.readTablesAsText.one': '{count} table cell was turned into tab-separated text.',
+    'hop.docLegacy.readPicturesDropped': '{count} pictures were not imported.',
+    'hop.docLegacy.readPicturesDropped.one': '{count} picture was not imported.',
+    'hop.docLegacy.readFieldsAsResult': 'Only the displayed result text of {count} fields was kept.',
+    'hop.docLegacy.readFieldsAsResult.one': 'Only the displayed result text of {count} field was kept.',
+    'hop.docLegacy.readNotesDropped': 'Headers, footers, footnotes, endnotes, and comments were not imported.',
+    'hop.docLegacy.writeKeepsTextAndEmphasis': 'The .doc keeps only text, paragraph/page breaks, and bold, italic, and underline. Fonts, sizes, colors, alignment, spacing, lists, and styles were not saved.',
+    'hop.docLegacy.writeTablesFlattened': 'The cells of {count} tables were saved as consecutive paragraphs.',
+    'hop.docLegacy.writeTablesFlattened.one': 'The cells of {count} table were saved as consecutive paragraphs.',
+    'hop.docLegacy.writePicturesDropped': '{count} images were not saved.',
+    'hop.docLegacy.writePicturesDropped.one': '{count} image was not saved.',
+    'hop.docLegacy.errorNotWord97': 'This is not a Word 97-2003 .doc file, so it cannot be opened. (Word 95 and earlier formats are not supported.)',
+    'hop.docLegacy.errorEncrypted': 'Password-protected .doc files cannot be opened.',
+    'hop.docLegacy.errorCorrupt': 'The .doc file structure could not be read. The file may be damaged.',
+  },
+);

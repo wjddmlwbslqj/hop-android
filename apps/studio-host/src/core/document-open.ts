@@ -6,6 +6,8 @@ import {
   loadDocxIntoWasm,
   type DocxWasmTarget,
 } from './docx';
+import { isDocBytes, readDocAsDocxDocument } from './doc';
+import type { ConversionNotice } from './format-conversion';
 import { isMarkdownOrTextFileName, parseMarkdownToDocxDoc } from './formats/markdown';
 import { t } from '../hop-i18n';
 import {
@@ -21,10 +23,22 @@ type DocumentLoader = Pick<WasmBridge, 'loadDocument' | 'loadDocumentWithPasswor
   };
 
 // Upstream's open orchestration is private to its main.ts. Keep this adapter
-// limited to DOCX/Markdown/TXT detection + password prompting; filesystem and session ownership stay native.
+// limited to DOC/DOCX/Markdown/TXT detection + password prompting; filesystem and session ownership stay native.
+// `onConversionNotices` receives what a .doc import could not carry over, so the caller can show it.
 export async function loadDocumentForOpen(
   wasm: DocumentLoader, bytes: Uint8Array, fileName: string,
+  onConversionNotices?: (notices: ConversionNotice[]) => void,
 ): Promise<DocumentInfo | null> {
+  if (isDocBytes(bytes)) {
+    if (typeof wasm.createNewDocument !== 'function') {
+      throw new Error(t('hop.status.engineInitFailed', { error: 'missing createNewDocument' }));
+    }
+    const { document, notices } = readDocAsDocxDocument(bytes);
+    const info = hydrateDocxDocumentIntoWasm(wasm as unknown as DocxWasmTarget, document, fileName);
+    onConversionNotices?.(notices);
+    return info;
+  }
+
   if (await isDocxBytes(bytes)) {
     if (typeof wasm.createNewDocument !== 'function') {
       throw new Error(t('hop.status.engineInitFailed', { error: 'missing createNewDocument' }));
