@@ -114,7 +114,8 @@ function powerPointDocumentStream(deck: PresentationDeck): { stream: Uint8Array;
     cursor += obj.byteLength;
   }
   const directory = persistDirectory(offsets);
-  const edit = userEdit(cursor, objects.length);
+  // persistIdSeed must exceed every persist id in the file; ids run 1..objects.length (MS-PPT 2.3.3).
+  const edit = userEdit(cursor, objects.length + 1);
   return { stream: concatBytes([...objects, directory, edit]), userEditOffset: cursor + directory.byteLength };
 }
 
