@@ -20,7 +20,7 @@ const PRINT = 'Ctrl+P inside the slide workspace is handled by the slide print h
 
 export const EVENT_BUS_ONLY_SHEET_COMMANDS: Readonly<Record<string, string>> = {
   ...withReason(['sheet:save-xlsx'], SAVE),
-  ...withReason(['sheet:save-csv'], EXPORT),
+  ...withReason(['sheet:save-csv', 'sheet:convert-format'], EXPORT),
   ...withReason(['sheet:undo', 'sheet:redo'], UNDO),
   ...withReason([
     'sheet:sort-asc', 'sheet:sort-desc', 'sheet:filter', 'sheet:freeze-top', 'sheet:freeze-col',
@@ -33,7 +33,7 @@ export const EVENT_BUS_ONLY_SHEET_COMMANDS: Readonly<Record<string, string>> = {
 };
 
 export const EVENT_BUS_ONLY_SLIDE_COMMANDS: Readonly<Record<string, string>> = {
-  ...withReason(['slide:export-pptx'], SAVE),
+  ...withReason(['slide:export-pptx', 'slide:convert-format'], SAVE),
   ...withReason(['slide:export-png'], EXPORT),
   ...withReason(['slide:print'], PRINT),
   ...withReason(['slide:undo', 'slide:redo'], UNDO),

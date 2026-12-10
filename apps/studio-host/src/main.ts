@@ -32,6 +32,9 @@ import { createBlankDocxDocument, hydrateDocxDocumentIntoWasm, isDocxBytes, type
 import { DEFAULT_DOCX_PAGE_SETUP } from './core/docx/docx-model';
 import { isMarkdownOrTextFileName } from './core/formats/markdown';
 import { loadDocumentForOpen } from './core/document-open';
+import { isDocBytes } from './core/doc';
+import { showConversionNotices } from './ui/conversion-notices';
+import { renameToFormat } from './core/format-conversion';
 import { initToolbarLabels } from './host/toolbar-labels';
 import { initLanguageMenu } from './host/language';
 import { confirmSaveBeforeReplacingDocument } from '@/upstream/commands';
@@ -105,6 +108,7 @@ import {
 import { OPEN_PRESENTATION_EVENT } from './presentation/presentation-commands';
 import { SLIDE_COMMAND_EVENT, runSlideCommand } from './presentation/slide-command-ids';
 import { isPresentationFileName } from './presentation/io/presentation-files';
+import { syncConvertFormatLabels } from './command/commands/format-convert';
 
 const wasm = createBridge();
 const sheetPrinter = createDefaultWebviewPrinter(() => wasm);
@@ -807,7 +811,7 @@ function openWorkspaceFilePicker(mode: 'spreadsheet' | 'presentation'): void {
     return;
   }
   fileInput.dataset.skipUnsavedGuard = 'true';
-  if (mode === 'presentation') fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv,.pptx,.ppt';
+  if (mode === 'presentation') fileInput.accept = '.hwp,.hwpx,.docx,.doc,.md,.txt,.xlsx,.xls,.csv,.tsv,.pptx,.ppt';
   fileInput.click();
 }
 
@@ -1140,7 +1144,8 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
     await yieldToNextPaint();
     const startTime = performance.now();
     const data = new Uint8Array(await file.arrayBuffer());
-    const docInfo = await loadDocumentForOpen(wasm, data, file.name);
+    const openName = isDocBytes(data) ? renameToFormat(file.name, 'docx') : file.name;
+    const docInfo = await loadDocumentForOpen(wasm, data, openName, showConversionNotices);
     if (!docInfo) {
       msg.textContent = previousMessage;
       return;
@@ -1319,6 +1324,13 @@ eventBus.on('desktop-document-loaded', (payload) => {
   const p = payload as DesktopLoadPayload;
   initializeDocument(p.docInfo, p.message, p.sourceBytes);
 });
+
+const syncConvertFormatLabelsNow = () => syncConvertFormatLabels(document, wasm.fileName || '');
+for (const event of ['desktop-document-loaded', 'desktop-document-saved']) {
+  eventBus.on(event, () => window.setTimeout(syncConvertFormatLabelsNow, 0));
+}
+document.querySelector('[data-menu="file"]')?.addEventListener('pointerenter', syncConvertFormatLabelsNow);
+document.querySelector('[data-menu="file"]')?.addEventListener('pointerdown', syncConvertFormatLabelsNow, true);
 eventBus.on('desktop-document-saved', () => {
   documentState.markClean('save');
   sbMessage().textContent = t('hop.status.saved');

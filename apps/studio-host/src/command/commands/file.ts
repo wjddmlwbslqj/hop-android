@@ -11,6 +11,7 @@ import { openOrShareFileOnAndroid } from '../../core/android-bridge';
 import { newSpreadsheetCommand } from '../../spreadsheet/spreadsheet-commands';
 import { newPresentationCommand } from '../../presentation/presentation-commands';
 import { exportImagesCommand } from '../../host/deckcraft/export-images';
+import { convertFormatCommand } from './format-convert';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
 import { t } from '../../hop-i18n';
 
@@ -187,7 +188,7 @@ const desktopCommands = new Map<string, CommandDef>([
         ? document.getElementById('file-input') as HTMLInputElement | null
         : null;
       if (fileInput && typeof fileInput.click === 'function') {
-        fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv,.pptx,.ppt';
+        fileInput.accept = '.hwp,.hwpx,.docx,.doc,.md,.txt,.xlsx,.xls,.csv,.tsv,.pptx,.ppt';
         fileInput.click();
         return;
       }
@@ -485,6 +486,7 @@ const hopOnlyCommands: CommandDef[] = [
   newSpreadsheetCommand,
   newPresentationCommand,
   exportImagesCommand,
+  convertFormatCommand,
 ];
 
 export const fileCommands: CommandDef[] = [

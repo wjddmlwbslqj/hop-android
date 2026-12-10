@@ -10,7 +10,7 @@ import {
   printWebViewOnAndroid,
   resolveAndroidDisplayName,
 } from './android-bridge';
-import { detectDocumentFormatFromName, type DocumentFormat } from './document-files';
+import { detectDocumentFormatFromName, isLegacyWordDocName, type DocumentFormat } from './document-files';
 import {
   createBlankDocxDocument,
   exportWasmToDocx,
@@ -19,7 +19,11 @@ import {
   type DocxWasmTarget,
 } from './docx';
 import { loadDocumentForOpen } from './document-open';
+import { isDocBytes } from './doc';
+import { renameToFormat } from './format-conversion';
+import { showConversionNotices } from '../ui/conversion-notices';
 import { isSpreadsheetFileName, isXlsxZipBytes } from '../spreadsheet/io/spreadsheet-files';
+import { isXlsOle2Bytes } from '../spreadsheet/io/xls-legacy-read';
 import {
   isLegacyPptOleBytes,
   isPptxZipBytes,
@@ -166,7 +170,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
           ? { multiple: false }
           : {
               multiple: false,
-              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx', 'xlsx', 'csv', 'tsv', 'pptx', 'ppt'] }],
+              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'tsv', 'pptx', 'ppt'] }],
             },
       );
       if (!selected || Array.isArray(selected)) return null;
@@ -204,6 +208,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
         const fileName = options?.fileName?.trim() || this.extractFileNameFromUri(normalizedPath);
         window.dispatchEvent(new CustomEvent('hop-open-spreadsheet-bytes', { detail: { bytes, fileName } }));
         return null;
+      }
+      if (isLegacyWordDocName(normalizedPath)) {
+        const { bytes } = await this.readFileForOpen(normalizedPath);
+        return await this.openLegacyWordDoc(bytes, this.extractFileNameFromUri(normalizedPath));
       }
       if (isPresentationFileName(normalizedPath)) {
         const { bytes } = await this.readFileForOpen(normalizedPath);
@@ -276,6 +284,27 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   async createNewDocxDocumentAsync(): Promise<DesktopLoadPayload | null> {
     return this.withDocumentOperation(() => this.createDocxDocument());
+  }
+
+  // A .doc is converted to DOCX on open. It gets an untitled native session so a plain save
+  // asks for a .docx path instead of writing DOCX bytes over the original .doc file.
+  private async openLegacyWordDoc(bytes: Uint8Array, fileName: string): Promise<DesktopLoadPayload | null> {
+    const result = await this.invoke<NativeOpenResult>('create_document');
+    const previousDocId = this.docId;
+    try {
+      const info = await loadDocumentForOpen(this, bytes, fileName, showConversionNotices);
+      if (!info) {
+        await this.closeNativeDocument(result.docId);
+        return null;
+      }
+      const docxName = renameToFormat(fileName, 'docx');
+      this.applyNativeOpenResult({ ...result, fileName: docxName, format: 'docx' }, 'docx');
+      await this.closeReplacedDocument(previousDocId, result.docId);
+      return { docInfo: info, message: t('ui.sbMessage.filePages', { p1: fileName, p2: info.pageCount }) };
+    } catch (error) {
+      await this.closeNativeDocument(result.docId);
+      throw error;
+    }
   }
 
   private async createDocxDocument(): Promise<DesktopLoadPayload | null> {
@@ -950,7 +979,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       }
     })();
     const lastSegment = decoded.split(/[/:]/).filter(Boolean).pop() || '';
-    if (/\.(hwp|hwpx|docx|xlsx|csv|tsv|pptx|ppt)$/i.test(lastSegment)) {
+    if (/\.(hwp|hwpx|docx|doc|xlsx|xls|csv|tsv|pptx|ppt)$/i.test(lastSegment)) {
       return lastSegment;
     }
     return 'document.hwp';
@@ -968,7 +997,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       uri,
       fileName,
     );
-    if (isSpreadsheetFileName(fileName) || (await isXlsxZipBytes(bytes))) {
+    if (isSpreadsheetFileName(fileName) || (await isXlsxZipBytes(bytes)) || isXlsOle2Bytes(bytes)) {
       window.dispatchEvent(new CustomEvent('hop-open-spreadsheet-bytes', { detail: { bytes, fileName } }));
       return null;
     }
@@ -982,19 +1011,21 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       this.sourcePath = null;
       this.dirty = false;
     }
-    const info = await loadDocumentForOpen(this, bytes, fileName);
+    const legacyDoc = isDocBytes(bytes);
+    const info = await loadDocumentForOpen(this, bytes, fileName, showConversionNotices);
     if (!info) {
       return null;
     }
     this.docId = `android-${Date.now()}`;
-    this.sourcePath = uri;
+    this.sourcePath = legacyDoc ? null : uri;
     this.sourceFormat =
       (await isDocxBytes(bytes)) || detectDocumentFormatFromName(fileName) === 'docx'
         ? 'docx'
         : this.normalizedSourceFormat(super.getSourceFormat());
+    if (legacyDoc) this.sourceFormat = 'docx';
     this.revision = 0;
     this.dirty = false;
-    this.fileName = fileName;
+    this.fileName = legacyDoc ? renameToFormat(fileName, 'docx') : fileName;
     this.updateDocumentTitle();
     const cachePath = fromStoredCache
       ? options?.cachePath ?? null

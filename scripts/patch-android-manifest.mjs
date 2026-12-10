@@ -17,6 +17,8 @@ const PPTX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const PPT_MIME_TYPE =
   'application/vnd.ms-powerpoint';
+const DOC_MIME_TYPE = 'application/msword';
+const XLS_MIME_TYPE = 'application/vnd.ms-excel';
 
 const HWP_MIME_TYPES = [
   'application/x-hwp',
@@ -24,7 +26,9 @@ const HWP_MIME_TYPES = [
   'application/vnd.hancom.hwp',
   'application/vnd.hancom.hwpx',
   DOCX_MIME_TYPE,
+  DOC_MIME_TYPE,
   XLSX_MIME_TYPE,
+  XLS_MIME_TYPE,
   PPTX_MIME_TYPE,
   PPT_MIME_TYPE,
   'text/csv',
@@ -51,8 +55,22 @@ const DOCX_VIEW_INTENT_FILTER = [
   '                <data android:scheme="content" />',
   '                <data android:scheme="file" />',
   `                <data android:mimeType="${DOCX_MIME_TYPE}" />`,
+  `                <data android:mimeType="${DOC_MIME_TYPE}" />`,
   '            </intent-filter>',
 ].join('\n');
+
+function singleMimeViewIntentFilter(mime) {
+  return [
+    '            <intent-filter>',
+    '                <action android:name="android.intent.action.VIEW" />',
+    '                <category android:name="android.intent.category.DEFAULT" />',
+    '                <category android:name="android.intent.category.BROWSABLE" />',
+    '                <data android:scheme="content" />',
+    '                <data android:scheme="file" />',
+    `                <data android:mimeType="${mime}" />`,
+    '            </intent-filter>',
+  ].join('\n');
+}
 
 const SPREADSHEET_VIEW_INTENT_FILTER = [
   '            <intent-filter>',
@@ -62,6 +80,7 @@ const SPREADSHEET_VIEW_INTENT_FILTER = [
   '                <data android:scheme="content" />',
   '                <data android:scheme="file" />',
   `                <data android:mimeType="${XLSX_MIME_TYPE}" />`,
+  `                <data android:mimeType="${XLS_MIME_TYPE}" />`,
   '                <data android:mimeType="text/csv" />',
   '                <data android:mimeType="text/tab-separated-values" />',
   '            </intent-filter>',
@@ -100,9 +119,13 @@ function patchAndroidManifest(manifestPath) {
   } else {
     if (!xml.includes(DOCX_MIME_TYPE)) {
       additions.push(DOCX_VIEW_INTENT_FILTER);
+    } else if (!xml.includes(DOC_MIME_TYPE)) {
+      additions.push(singleMimeViewIntentFilter(DOC_MIME_TYPE));
     }
     if (!xml.includes(XLSX_MIME_TYPE)) {
       additions.push(SPREADSHEET_VIEW_INTENT_FILTER);
+    } else if (!xml.includes(XLS_MIME_TYPE)) {
+      additions.push(singleMimeViewIntentFilter(XLS_MIME_TYPE));
     }
     if (!xml.includes(PPTX_MIME_TYPE)) {
       additions.push(PRESENTATION_VIEW_INTENT_FILTER);
@@ -403,10 +426,12 @@ class MainActivity : TauriActivity() {
     val cleanName = rawName.substringBefore('?').substringBefore('#').lowercase()
     val ext = when {
       cleanName.endsWith(".docx") -> "docx"
+      cleanName.endsWith(".doc") -> "doc"
       cleanName.endsWith(".hwpx") -> "hwpx"
       cleanName.endsWith(".pptx") -> "pptx"
       cleanName.endsWith(".ppt") -> "ppt"
       cleanName.endsWith(".xlsx") -> "xlsx"
+      cleanName.endsWith(".xls") -> "xls"
       cleanName.endsWith(".csv") -> "csv"
       cleanName.endsWith(".tsv") -> "tsv"
       else -> "hwp"
@@ -844,7 +869,9 @@ function patchMainActivity(javaRoot) {
     existing.includes('showTextActions') &&
     existing.includes('speakText') &&
     existing.includes('endsWith(".docx")') &&
-    existing.includes('endsWith(".pptx")')
+    existing.includes('endsWith(".pptx")') &&
+    existing.includes('endsWith(".doc")') &&
+    existing.includes('endsWith(".xls")')
   ) {
     return false;
   }
