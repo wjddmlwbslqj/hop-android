@@ -1,5 +1,8 @@
 export type DocumentFormat = 'hwp' | 'hwpx' | 'docx';
 
+/** Every extension the shared #file-input accepts, in all workspaces (index.html carries the same list). */
+export const SUPPORTED_FILE_ACCEPT = '.hwp,.hwpx,.docx,.doc,.md,.txt,.xlsx,.xls,.csv,.tsv,.pptx,.ppt';
+
 export function isContentUri(value: string): boolean {
   return value.trim().toLowerCase().startsWith('content://');
 }

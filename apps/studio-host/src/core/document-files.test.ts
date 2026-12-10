@@ -41,3 +41,13 @@ describe('document-files', () => {
     expect(findLatestSupportedDocumentPath(['notes.txt', 'report.pdf'])).toBeNull();
   });
 });
+
+describe('SUPPORTED_FILE_ACCEPT', () => {
+  it('matches the default #file-input accept in index.html and includes legacy .doc/.xls', async () => {
+    const { SUPPORTED_FILE_ACCEPT } = await import('./document-files');
+    const { default: html } = await import('../../index.html?raw');
+    const accept = /id="file-input"[^>]*accept="([^"]+)"/.exec(html)?.[1];
+    expect(accept).toBe(SUPPORTED_FILE_ACCEPT);
+    expect(SUPPORTED_FILE_ACCEPT.split(',')).toEqual(expect.arrayContaining(['.doc', '.xls', '.ppt']));
+  });
+});

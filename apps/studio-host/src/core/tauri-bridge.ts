@@ -20,7 +20,6 @@ import {
 } from './docx';
 import { loadDocumentForOpen } from './document-open';
 import { isDocBytes } from './doc';
-import { renameToFormat } from './format-conversion';
 import { showConversionNotices } from '../ui/conversion-notices';
 import { isSpreadsheetFileName, isXlsxZipBytes } from '../spreadsheet/io/spreadsheet-files';
 import { isXlsOle2Bytes } from '../spreadsheet/io/xls-legacy-read';
@@ -286,7 +285,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return this.withDocumentOperation(() => this.createDocxDocument());
   }
 
-  // A .doc is converted to DOCX on open. It gets an untitled native session so a plain save
+  // A .doc is converted to DOCX on open. It gets a native session with no source path so a plain save
   // asks for a .docx path instead of writing DOCX bytes over the original .doc file.
   private async openLegacyWordDoc(bytes: Uint8Array, fileName: string): Promise<DesktopLoadPayload | null> {
     const result = await this.invoke<NativeOpenResult>('create_document');
@@ -297,8 +296,8 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
         await this.closeNativeDocument(result.docId);
         return null;
       }
-      const docxName = renameToFormat(fileName, 'docx');
-      this.applyNativeOpenResult({ ...result, fileName: docxName, format: 'docx' }, 'docx');
+      // Keep the .doc name so file:convert-format offers DOCX; a plain save still asks for a .docx path.
+      this.applyNativeOpenResult({ ...result, fileName, format: 'docx' }, 'docx');
       await this.closeReplacedDocument(previousDocId, result.docId);
       return { docInfo: info, message: t('ui.sbMessage.filePages', { p1: fileName, p2: info.pageCount }) };
     } catch (error) {
@@ -1025,7 +1024,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     if (legacyDoc) this.sourceFormat = 'docx';
     this.revision = 0;
     this.dirty = false;
-    this.fileName = legacyDoc ? renameToFormat(fileName, 'docx') : fileName;
+    this.fileName = fileName;
     this.updateDocumentTitle();
     const cachePath = fromStoredCache
       ? options?.cachePath ?? null
@@ -1170,22 +1169,22 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   private suggestedHwpName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
     return `${name}.hwp`;
   }
 
   private suggestedHwpxName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
     return `${name}.hwpx`;
   }
 
   private suggestedDocxName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
     return `${name}.docx`;
   }
 
   private suggestedPdfName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
     return `${name}.pdf`;
   }
 

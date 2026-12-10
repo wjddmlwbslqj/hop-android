@@ -1,6 +1,6 @@
 import { fileCommands as upstreamFileCommands } from '@/upstream/commands';
 import type { CommandDef, CommandServices } from '@/upstream/commands';
-import { detectDocumentFormatFromName } from '../../core/document-files';
+import { detectDocumentFormatFromName, SUPPORTED_FILE_ACCEPT } from '../../core/document-files';
 import { exportWasmToDocx, type DocxExportWasm } from '../../core/docx';
 import { exportWasmToMarkdown } from '../../core/formats/markdown';
 import type { DesktopBridgeApi } from '@/core/tauri-bridge';
@@ -107,7 +107,7 @@ function exportHwpxFromWasm(wasm: unknown): Uint8Array {
 
 function suggestedFileNameForFormat(wasm: unknown, targetExt: 'hwp' | 'hwpx' | 'docx' | 'md'): string {
   const raw = (wasm as { fileName?: string } | null | undefined)?.fileName?.trim() || 'document';
-  const base = raw.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+  const base = raw.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
   return `${base}.${targetExt}`;
 }
 
@@ -188,7 +188,7 @@ const desktopCommands = new Map<string, CommandDef>([
         ? document.getElementById('file-input') as HTMLInputElement | null
         : null;
       if (fileInput && typeof fileInput.click === 'function') {
-        fileInput.accept = '.hwp,.hwpx,.docx,.doc,.md,.txt,.xlsx,.xls,.csv,.tsv,.pptx,.ppt';
+        fileInput.accept = SUPPORTED_FILE_ACCEPT;
         fileInput.click();
         return;
       }

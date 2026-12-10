@@ -26,15 +26,14 @@ import { loadStoredLocalFonts } from '@/core/local-fonts';
 import {
   detectDocumentFormatFromName,
   isSupportedDocumentPath,
+  SUPPORTED_FILE_ACCEPT,
   type DocumentFormat,
 } from './core/document-files';
 import { createBlankDocxDocument, hydrateDocxDocumentIntoWasm, isDocxBytes, type DocxDocument } from './core/docx';
 import { DEFAULT_DOCX_PAGE_SETUP } from './core/docx/docx-model';
 import { isMarkdownOrTextFileName } from './core/formats/markdown';
 import { loadDocumentForOpen } from './core/document-open';
-import { isDocBytes } from './core/doc';
 import { showConversionNotices } from './ui/conversion-notices';
-import { renameToFormat } from './core/format-conversion';
 import { initToolbarLabels } from './host/toolbar-labels';
 import { initLanguageMenu } from './host/language';
 import { confirmSaveBeforeReplacingDocument } from '@/upstream/commands';
@@ -811,7 +810,7 @@ function openWorkspaceFilePicker(mode: 'spreadsheet' | 'presentation'): void {
     return;
   }
   fileInput.dataset.skipUnsavedGuard = 'true';
-  if (mode === 'presentation') fileInput.accept = '.hwp,.hwpx,.docx,.doc,.md,.txt,.xlsx,.xls,.csv,.tsv,.pptx,.ppt';
+  fileInput.accept = SUPPORTED_FILE_ACCEPT;
   fileInput.click();
 }
 
@@ -1144,8 +1143,7 @@ async function loadFile(file: File, options: { skipUnsavedGuard?: boolean } = {}
     await yieldToNextPaint();
     const startTime = performance.now();
     const data = new Uint8Array(await file.arrayBuffer());
-    const openName = isDocBytes(data) ? renameToFormat(file.name, 'docx') : file.name;
-    const docInfo = await loadDocumentForOpen(wasm, data, openName, showConversionNotices);
+    const docInfo = await loadDocumentForOpen(wasm, data, file.name, showConversionNotices);
     if (!docInfo) {
       msg.textContent = previousMessage;
       return;

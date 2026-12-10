@@ -3,6 +3,10 @@ import { hashBytes } from './chunked-fs';
 import { readZipEntries, writeZipEntries } from './docx/zip';
 import { hydrateDesktopPlatform, resetDesktopPlatformOverride } from './platform';
 import { TauriBridge } from './tauri-bridge';
+import { writeDoc } from './doc/doc-write';
+import { counterpartFormat, formatOfFileName } from './format-conversion';
+
+const convertTargetFor = (name: string) => { const f = formatOfFileName(name); return f ? counterpartFormat(f) : null; };
 
 const passwordPrompt = vi.hoisted(() => vi.fn());
 vi.mock('@/upstream/ui', () => ({ showHwpPasswordDialog: passwordPrompt }));
@@ -17,6 +21,8 @@ const writeFileMock = vi.hoisted(() => vi.fn());
 const statMock = vi.hoisted(() => vi.fn());
 const removeMock = vi.hoisted(() => vi.fn());
 const setTitleMock = vi.hoisted(() => vi.fn());
+
+vi.mock('../ui/conversion-notices', () => ({ showConversionNotices: vi.fn() }));
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ setTitle: setTitleMock }),
@@ -1072,6 +1078,45 @@ describe('TauriBridge', () => {
     });
     await expect(bridge.openDocumentFromDialog()).resolves.toBeNull();
     expect(openMock).not.toHaveBeenCalled();
+  });
+
+  it('opens a desktop .doc in a pathless DOCX session that offers DOCX conversion and saves only as .docx', async () => {
+    const bytes = writeDoc([{ runs: [{ text: '본문' }] }]);
+    statMock.mockResolvedValue({ size: bytes.length, isFile: true });
+    fsOpenMock.mockResolvedValue(readHandle(bytes));
+    invokeMock.mockResolvedValue(nativeOpenResult({ docId: 'doc-legacy', fileName: 'Untitled', sourcePath: null }));
+    saveMock.mockResolvedValueOnce(null);
+
+    const bridge = new TauriBridge();
+    await bridge.openDocumentByPath('/tmp/report.doc');
+
+    const meta = bridge.getActiveDocumentMeta();
+    expect(meta).toMatchObject({ docId: 'doc-legacy', sourcePath: null, format: 'docx', fileName: 'report.doc' });
+    expect(convertTargetFor(meta.fileName)).toBe('docx');
+    expect(invokeMock).not.toHaveBeenCalledWith('open_document_tracking', expect.anything());
+
+    await expect(bridge.saveDocumentFromCommand()).resolves.toBeNull();
+    expect(saveMock).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: expect.stringMatching(/report\.docx$/) }));
+    expect(writeFileMock).not.toHaveBeenCalled();
+  });
+
+  it('opens an Android content .doc without keeping the URI as the save target', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    (globalThis as { window?: unknown }).window = { __HOP_ANDROID__: { getDisplayName: vi.fn(() => '보고서.doc') } };
+    readFileMock.mockResolvedValueOnce(writeDoc([{ runs: [{ text: '본문' }] }]));
+    invokeMock.mockResolvedValue(undefined);
+    saveMock.mockResolvedValueOnce(null);
+
+    const bridge = new TauriBridge();
+    await bridge.openDocumentByPath('content://docs/legacy-7');
+
+    const meta = bridge.getActiveDocumentMeta();
+    expect(meta).toMatchObject({ sourcePath: null, format: 'docx', fileName: '보고서.doc' });
+    expect(convertTargetFor(meta.fileName)).toBe('docx');
+
+    await expect(bridge.saveDocumentFromCommand()).resolves.toBeNull();
+    expect(saveMock).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: '보고서.docx' }));
+    expect(writeFileMock).not.toHaveBeenCalled();
   });
 
   it('falls back to sync cache and stored recent cache when Android content URI readFile fails', async () => {
