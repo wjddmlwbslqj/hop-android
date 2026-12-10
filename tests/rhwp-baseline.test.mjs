@@ -116,10 +116,18 @@ test('HOP defers editor engine and table command behavior to upstream rhwp', asy
     'apps/studio-host/src/engine/input-handler.ts',
     'apps/studio-host/src/engine/table-object-renderer.ts',
     'apps/studio-host/src/engine/table-resize-renderer.ts',
-    'apps/studio-host/src/command/commands/table.ts',
   ]) {
     await assert.rejects(access(join(repoRoot, path)), { code: 'ENOENT' });
   }
+
+  const hopTableCommands = await readFile(join(repoRoot, 'apps/studio-host/src/command/commands/table.ts'), 'utf8');
+  assert.match(hopTableCommands, /import \{ tableCommands as upstreamTableCommands \} from '@\/upstream\/commands'/);
+  assert.match(hopTableCommands, /replaceUpstreamCommands\(upstreamTableCommands, hopTableCommands\)/);
+  assert.deepEqual(
+    [...hopTableCommands.matchAll(/cmd\.id === '([^']+)'/g)].map((match) => match[1]),
+    ['table:create'],
+    'HOP replaces only table creation; every other table command stays upstream',
+  );
 });
 
 test('HOP product info keeps the upstream rhwp version and adds HOP version separately', async () => {
