@@ -11,6 +11,9 @@ export function hasPowerPointDocumentStream(bytes: Uint8Array): boolean {
 const PPT_RT_DOCUMENT = 0x03e8;
 const PPT_RT_SLIDE = 0x03ee;
 const PPT_RT_MAIN_MASTER = 0x03f8;
+const PPT_RT_NOTES = 0x03f0;
+const PPT_RT_HANDOUT = 0x0fc9;
+const NON_SLIDE_CONTAINERS = new Set([PPT_RT_MAIN_MASTER, PPT_RT_NOTES, PPT_RT_HANDOUT]);
 const PPT_RT_TEXT_CHARS_ATOM = 0x0fa0;
 const PPT_RT_TEXT_BYTES_ATOM = 0x0fa8;
 
@@ -69,7 +72,7 @@ function collectTextsInRange(
         }
       }
     } else if (ver === 0x0f) {
-      if (recType === PPT_RT_MAIN_MASTER) {
+      if (NON_SLIDE_CONTAINERS.has(recType)) {
         collectTextsInRange(stream, view, bodyStart, bodyEnd, slideGroups, activeGroup, true);
       } else if (recType === PPT_RT_SLIDE || recType === PPT_RT_DOCUMENT) {
         const group: string[] = [];

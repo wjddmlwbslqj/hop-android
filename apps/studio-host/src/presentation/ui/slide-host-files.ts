@@ -12,6 +12,7 @@ import { fileNameWithinLimit } from '../io/file-name';
 import { buildImportNotice, buildSkippedImagesNotice } from '../io/pptx-import-notice';
 import { readPptxWithReport } from '../io/pptx-read';
 import { writePptxBytes, writePptxWithReport } from '../io/pptx-write';
+import { convertSlideFormat, slideConversionTarget } from './slide-format-convert';
 import { createSampleDeck, type SampleDeckId } from '../model/sample-decks';
 import type { PresentationDeck } from '../model/slide-model';
 import { describeSlideTitle } from '../model/slide-text';
@@ -59,22 +60,30 @@ export interface SlideFiles {
   exportPptx(): Promise<void>;
   exportPng(): Promise<void>;
   exportPptxBytes(): Promise<Uint8Array>;
+  /** "convert format": save as .pptx when the deck came from a .ppt, otherwise as .ppt (with loss notices) */
+  convertFormat(): void;
+  conversionTarget(): 'ppt' | 'pptx';
   insertSlideIntoDocument(): Promise<void>;
 }
 
 export function createSlideFiles(deps: SlideFilesDeps): SlideFiles {
   const { state, lang, show, sync, options } = deps;
+  let legacySource: Uint8Array | null = null;
+  const convertDeps = { getDeck: () => state.getDeck(), getLegacySource: () => legacySource, deliver: deliverFile };
 
   const files: SlideFiles = {
     loadSample(id) {
+      legacySource = null;
       state.replaceDeck(createSampleDeck(id, lang()));
       sync();
     },
     openBlank() {
+      legacySource = null;
       state.replaceDeck(createSampleDeck('blank', lang()));
       show();
     },
     openSample(id) {
+      legacySource = null;
       state.replaceDeck(createSampleDeck(id, lang()));
       show();
     },
@@ -83,6 +92,7 @@ export function createSlideFiles(deps: SlideFilesDeps): SlideFiles {
       const isLegacy = ext === 'ppt' || isLegacyPptOleBytes(bytes);
       const imported = isLegacy ? null : await readPptxWithReport(bytes, fileName);
       state.replaceDeck(imported ? imported.deck : readLegacyPptBytes(bytes, fileName));
+      legacySource = imported ? null : bytes;
       show();
       // ONE message: what was approximated or left out when there is something to say, else the plain "opened"
       const notice = imported ? buildImportNotice(imported.report) : null;
@@ -92,6 +102,7 @@ export function createSlideFiles(deps: SlideFilesDeps): SlideFiles {
       const confirm = opts.confirmDiscard ?? options.confirmDiscard;
       if (state.isDirty() && confirm && !(await confirm())) return false;
       if (opts.name) deck.title = opts.name;
+      legacySource = null;
       state.replaceDeck(deck, { dirty: opts.markDirty });
       show();
       return true;
@@ -110,6 +121,8 @@ export function createSlideFiles(deps: SlideFilesDeps): SlideFiles {
       showToast({ message: t('hop.status.saved') });
     },
     exportPptxBytes: () => writePptxBytes(state.getDeck()),
+    convertFormat: () => convertSlideFormat(convertDeps),
+    conversionTarget: () => slideConversionTarget(convertDeps),
     async insertSlideIntoDocument() {
       const deck = state.getDeck();
       const slide = state.getSlide();

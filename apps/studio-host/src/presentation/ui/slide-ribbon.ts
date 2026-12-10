@@ -56,6 +56,9 @@ export interface SlideRibbonCallbacks extends SlideViewButtonCallbacks {
   onOpenFile(): void;
   onExportPptx(): void;
   onExportPng(): void;
+  /** "convert format": saves the deck as the counterpart of its file format */
+  onConvertFormat?(): void;
+  conversionTarget?(): 'ppt' | 'pptx';
   onExitToDocs(): void;
   /** slide tools (outline / script panel, find / replace); the buttons only exist when the host provides them */
   onToggleOutline?(): void;
@@ -89,6 +92,20 @@ export interface SlideRibbonController {
   /** mirror the dark / focus mode state onto the Show tab toggles */
   syncViewModes(state: SlideViewModeState): void;
   destroy(): void;
+}
+
+type PillFactory = (label: string, action: string, fn: () => void) => HTMLButtonElement;
+
+/** The target format depends on the open file, so the tooltip is refreshed each time the pointer arrives. */
+function convertFormatPill(mkPill: PillFactory, cb: SlideRibbonCallbacks): HTMLButtonElement {
+  const pill = mkPill(`🔁 ${t('hop.pptLegacy.ribbonConvert')}`, 'convert-format', () => cb.onConvertFormat?.());
+  const refreshTitle = () => {
+    pill.title = t('hop.pptLegacy.convertTip', { format: (cb.conversionTarget?.() ?? 'ppt').toUpperCase() });
+  };
+  refreshTitle();
+  pill.addEventListener('pointerenter', refreshTitle);
+  pill.addEventListener('focus', refreshTitle);
+  return pill;
 }
 
 export function createSlideRibbon(cb: SlideRibbonCallbacks): SlideRibbonController {
@@ -128,6 +145,7 @@ export function createSlideRibbon(cb: SlideRibbonCallbacks): SlideRibbonControll
     mkPill(`▶ ${t('hop.slides.present')}`, 'present-start', () => cb.onPresent(false), true),
     mkPill(`💾 ${t('hop.slides.exportPptx')}`, 'export-pptx', cb.onExportPptx),
     mkPill('🖼️ PNG', 'export-png', cb.onExportPng),
+    ...(cb.onConvertFormat ? [convertFormatPill(mkPill, cb)] : []),
     ...(cb.onExportMore ? [mkPill(t('hop.slideExport.ribbonExport'), 'export-more', cb.onExportMore)] : []),
     ...(cb.onPrint ? [Object.assign(mkPill(`🖨️ ${t('hop.slidePrint.ribbon')}`, 'print', cb.onPrint), { title: t('hop.slidePrint.ribbonTip') })] : []),
     mkPill(`📄 ${t('hop.slides.insertToDoc')}`, 'insert-to-doc', cb.onInsertSlideToDoc),

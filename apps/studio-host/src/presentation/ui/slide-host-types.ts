@@ -60,7 +60,7 @@ export type SlideHostCommandId =
   | 'format.bold' | 'format.italic' | 'format.underline' | 'format.strikethrough' | 'format.fontUp' | 'format.fontDown'
   | 'view.sorter' | 'view.grid' | 'view.inspector'
   | 'present.start' | 'present.current'
-  | 'export.pptx' | 'export.png' | 'export.print'
+  | 'export.pptx' | 'export.convertFormat' | 'export.png' | 'export.print'
   | 'view.outline' | 'edit.find' | 'edit.replace'
   | 'view.stats' | 'speech.read' | 'speech.stop' | 'export.markdown' | 'export.handout' | 'export.pngZip'
   | 'view.dark' | 'view.focus'
