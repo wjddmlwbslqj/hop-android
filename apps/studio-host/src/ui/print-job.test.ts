@@ -100,6 +100,22 @@ describe('runPrintJob', () => {
     expect(css).toContain('.hop-print-sheet { color: #000; }');
   });
 
+  it('resets screen-only viewport sizing on html, body and the print root while printing', async () => {
+    await runPrintJob({ jobName: 'doc', pageCss: '@page { margin: 0; }', buildContent() {}, print: vi.fn() });
+    const css = style()?.textContent ?? '';
+    const block = (selector: RegExp) => css.match(selector)?.[1] ?? '';
+    const htmlBody = block(/html,\s*body \{([^}]*)\}/);
+    for (const rule of ['height: auto !important', 'min-height: 0 !important', 'width: auto !important',
+      'overflow: visible !important', 'position: static !important', 'display: block !important']) {
+      expect(htmlBody).toContain(rule);
+    }
+    const printRoot = block(/@media print \{[\s\S]*?#hop-print-root \{([^}]*)\}/);
+    for (const rule of ['width: auto !important', 'height: auto !important', 'overflow: visible !important',
+      'position: static !important']) {
+      expect(printRoot).toContain(rule);
+    }
+  });
+
   it('passes the job name to the platform print call and does not also call window.print', async () => {
     const print = vi.fn();
     await runPrintJob({ jobName: 'Budget', pageCss: '', buildContent: () => undefined, print });

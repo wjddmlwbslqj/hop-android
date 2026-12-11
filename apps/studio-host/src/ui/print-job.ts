@@ -44,6 +44,12 @@ function printStyleSheet(options: PrintJobOptions): string {
       margin: 0 !important;
       padding: 0 !important;
       background: #fff !important;
+      height: auto !important;
+      min-height: 0 !important;
+      width: auto !important;
+      overflow: visible !important;
+      position: static !important;
+      display: block !important;
     }
     body > :not(#${PRINT_ROOT_ID}) {
       display: none !important;
@@ -53,6 +59,10 @@ function printStyleSheet(options: PrintJobOptions): string {
       margin: 0 !important;
       padding: 0 !important;
       background: #fff !important;
+      width: auto !important;
+      height: auto !important;
+      overflow: visible !important;
+      position: static !important;
     }
     ${options.extraPrintCss ?? ''}
   }

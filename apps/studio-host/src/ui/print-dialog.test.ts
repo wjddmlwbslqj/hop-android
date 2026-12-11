@@ -19,6 +19,8 @@ class FakeElement {
 
   setAttribute(name: string, value: string) { this.attrs.set(name, value); }
   getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+  hasAttribute(name: string) { return this.attrs.has(name); }
+  attributes: unknown[] = [];
 
   appendChild(child: FakeElement): FakeElement {
     this.children.push(child);
@@ -62,16 +64,18 @@ function findById(root: FakeElement, id: string): FakeElement | null {
   return null;
 }
 
+let parsedSvgs: FakeElement[] = [];
+
 function makeFakeDOMParser(hasParseerror = false) {
   return class {
-    parseFromString() {
+    parseFromString(source: string) {
+      const root = new FakeElement(hasParseerror ? 'html' : 'svg');
+      root.tagName = hasParseerror ? 'html' : 'svg';
+      for (const [, name, value] of source.matchAll(/\s([\w:-]+)="([^"]*)"/g)) root.setAttribute(name!, value!);
+      parsedSvgs.push(root);
       return {
         querySelector: (sel: string) => (hasParseerror && sel === 'parsererror' ? {} : null),
-        documentElement: {
-          tagName: hasParseerror ? 'html' : 'svg',
-          querySelectorAll: () => [],
-          attributes: [],
-        },
+        documentElement: root,
       };
     }
   };
@@ -207,6 +211,41 @@ describe('openPrintDialog', () => {
     expect(printStyle?.textContent).toContain('height: calc(297mm - 0.1mm);');
     expect(printStyle?.textContent).toContain('.hop-print-page:last-child');
     expect(printStyle?.textContent).toContain('break-after: auto;');
+  });
+
+  it('fits pages into the print area without fixed-width overflow', async () => {
+    const doc = {
+      fileName: 'test.hwp',
+      pageCount: 1,
+      getPageInfo: vi.fn(() => pageInfo({ width: 793.7, height: 1122.5 })),
+      renderPageSvg: vi.fn(() => '<svg></svg>'),
+    };
+
+    await openPrintDialog(doc, { print: printMock });
+
+    const css = fakeDocument.head.children.find((child) => child.id === 'hop-print-style')?.textContent ?? '';
+    expect(css).toMatch(/\.hop-print-page \{[^}]*max-width: 100%;[^}]*box-sizing: border-box;/);
+    expect(css).toMatch(/ svg \{[^}]*max-width: 100%;[^}]*max-height: 100%;/);
+    expect(css).not.toMatch(/#hop-print-root \{\s*width: \d/);
+  });
+
+  it('adds a viewBox from width/height so the svg scales into the page box', async () => {
+    parsedSvgs = [];
+    const doc = {
+      fileName: 'test.hwp',
+      pageCount: 2,
+      getPageInfo: vi.fn(() => pageInfo()),
+      renderPageSvg: vi.fn((i: number) => (i === 0
+        ? '<svg width="595.3" height="842"></svg>'
+        : '<svg width="10" height="10" viewBox="0 0 20 20" preserveAspectRatio="none"></svg>')),
+    };
+
+    await openPrintDialog(doc, { print: printMock });
+
+    expect(parsedSvgs[0]?.getAttribute('viewBox')).toBe('0 0 595.3 842');
+    expect(parsedSvgs[0]?.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    expect(parsedSvgs[1]?.getAttribute('viewBox')).toBe('0 0 20 20');
+    expect(parsedSvgs[1]?.getAttribute('preserveAspectRatio')).toBe('none');
   });
 
   it('rejects malformed SVG gracefully', async () => {

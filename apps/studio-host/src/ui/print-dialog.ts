@@ -50,10 +50,13 @@ export async function openPrintDialog(
 function pageBoxCss(widthMm: number, heightMm: number): string {
   return `
     #${PRINT_ROOT_ID} {
-      width: ${widthMm}mm;
+      max-width: 100%;
+      box-sizing: border-box;
     }
     #${PRINT_ROOT_ID} .hop-print-page {
       width: ${widthMm}mm;
+      max-width: 100%;
+      box-sizing: border-box;
       height: calc(${heightMm}mm - ${PRINT_PAGE_HEIGHT_GUARD_MM}mm);
       margin: 0 !important;
       padding: 0 !important;
@@ -70,6 +73,9 @@ function pageBoxCss(widthMm: number, heightMm: number): string {
       display: block;
       width: 100% !important;
       height: 100% !important;
+      max-width: 100%;
+      max-height: 100%;
+      box-sizing: border-box;
     }
 `;
 }
@@ -90,7 +96,17 @@ function parsePrintableSvg(svg: string): SVGSVGElement | null {
   if (svgElement.tagName.toLowerCase() !== 'svg') return null;
 
   sanitizeSvg(svgElement);
+  ensureViewBox(svgElement);
   return document.importNode(svgElement, true) as unknown as SVGSVGElement;
+}
+
+// Without a viewBox the 100%-sized print svg would crop instead of scaling into the page box.
+function ensureViewBox(svg: Element): void {
+  if (svg.hasAttribute('viewBox')) return;
+  const width = parseFloat(svg.getAttribute('width') ?? '');
+  const height = parseFloat(svg.getAttribute('height') ?? '');
+  if (width > 0 && height > 0) svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  if (!svg.hasAttribute('preserveAspectRatio')) svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
 }
 
 function sanitizeSvg(root: Element): void {

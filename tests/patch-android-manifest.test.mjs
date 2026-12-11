@@ -183,7 +183,7 @@ test('patchAndroidProject upgrades a pre-DOCX manifest with DOCX VIEW filter ide
       `package net.golbin.hop
 
 class MainActivity : TauriActivity() {
-  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls")
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls") ISO_A4 NO_MARGINS
 }
 `,
     );
@@ -267,7 +267,7 @@ test('patchAndroidProject upgrades pre-XLSX manifest with XLSX/CSV/TSV VIEW filt
       `package net.golbin.hop
 
 class MainActivity : TauriActivity() {
-  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls")
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls") ISO_A4 NO_MARGINS
 }
 `,
     );
@@ -372,6 +372,37 @@ class MainActivity : TauriActivity() {
     assert.match(activity, /endsWith\("\.xls"\) -> "xls"/);
     const second = patchAndroidProject(mainDir);
     assert.deepEqual(second, { manifestChanged: false, filePathsChanged: false, activityChanged: false });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('patchAndroidProject re-patches a MainActivity whose printWebView used empty PrintAttributes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hop-android-print-attrs-'));
+  try {
+    const mainDir = join(root, 'app/src/main');
+    const javaPkgDir = join(mainDir, 'java/net/golbin/hop');
+    await mkdir(javaPkgDir, { recursive: true });
+    await mkdir(join(mainDir, 'res/xml'), { recursive: true });
+    await writeFile(join(mainDir, 'AndroidManifest.xml'), '<manifest><application><activity android:name=".MainActivity"></activity></application></manifest>\n');
+    await writeFile(join(mainDir, 'res/xml/file_paths.xml'), '<paths><files-path name="hop_files" path="." /><cache-path name="hop_cache" path="." /></paths>\n');
+    await writeFile(
+      join(javaPkgDir, 'MainActivity.kt'),
+      `package net.golbin.hop
+
+class MainActivity : TauriActivity() {
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls")
+  // printManager.print(safeJobName, adapter, PrintAttributes.Builder().build())
+}
+`,
+    );
+
+    assert.equal(patchAndroidProject(mainDir).activityChanged, true);
+    const activity = await readFile(join(javaPkgDir, 'MainActivity.kt'), 'utf8');
+    assert.match(activity, /\.setMediaSize\(PrintAttributes\.MediaSize\.ISO_A4\)/);
+    assert.match(activity, /\.setMinMargins\(PrintAttributes\.Margins\.NO_MARGINS\)/);
+    assert.doesNotMatch(activity, /PrintAttributes\.Builder\(\)\.build\(\)/);
+    assert.equal(patchAndroidProject(mainDir).activityChanged, false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

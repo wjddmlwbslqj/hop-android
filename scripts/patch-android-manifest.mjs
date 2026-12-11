@@ -839,7 +839,14 @@ class MainActivity : TauriActivity() {
       runOnUiThread {
         val printManager = getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return@runOnUiThread
         val adapter = webView.createPrintDocumentAdapter(safeJobName)
-        printManager.print(safeJobName, adapter, PrintAttributes.Builder().build())
+        printManager.print(
+          safeJobName,
+          adapter,
+          PrintAttributes.Builder()
+            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+            .build()
+        )
       }
       return true
     }
@@ -871,7 +878,9 @@ function patchMainActivity(javaRoot) {
     existing.includes('endsWith(".docx")') &&
     existing.includes('endsWith(".pptx")') &&
     existing.includes('endsWith(".doc")') &&
-    existing.includes('endsWith(".xls")')
+    existing.includes('endsWith(".xls")') &&
+    existing.includes('ISO_A4') &&
+    existing.includes('NO_MARGINS')
   ) {
     return false;
   }
