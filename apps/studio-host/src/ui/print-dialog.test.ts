@@ -20,7 +20,9 @@ class FakeElement {
   setAttribute(name: string, value: string) { this.attrs.set(name, value); }
   getAttribute(name: string) { return this.attrs.get(name) ?? null; }
   hasAttribute(name: string) { return this.attrs.has(name); }
-  attributes: unknown[] = [];
+  removeAttribute(name: string) { this.attrs.delete(name); }
+  get attributes() { return [...this.attrs].map(([name, value]) => ({ name, value })); }
+  descendants: FakeElement[] = [];
 
   appendChild(child: FakeElement): FakeElement {
     this.children.push(child);
@@ -33,8 +35,8 @@ class FakeElement {
     return null;
   }
 
-  querySelectorAll(_selector: string): FakeElement[] {
-    return [];
+  querySelectorAll(selector: string): FakeElement[] {
+    return selector === '*' ? this.descendants : [];
   }
 }
 
@@ -69,10 +71,15 @@ let parsedSvgs: FakeElement[] = [];
 function makeFakeDOMParser(hasParseerror = false) {
   return class {
     parseFromString(source: string) {
-      const root = new FakeElement(hasParseerror ? 'html' : 'svg');
-      root.tagName = hasParseerror ? 'html' : 'svg';
-      for (const [, name, value] of source.matchAll(/\s([\w:-]+)="([^"]*)"/g)) root.setAttribute(name!, value!);
-      parsedSvgs.push(root);
+      const [root, ...descendants] = [...source.matchAll(/<([\w:-]+)([^>]*)>/g)].map(([, tag, attrs]) => {
+        const element = new FakeElement(tag);
+        element.tagName = tag!;
+        for (const [, name, value] of attrs!.matchAll(/\s([\w:-]+)="([^"]*)"/g)) element.setAttribute(name!, value!);
+        return element;
+      });
+      if (hasParseerror) root!.tagName = 'html';
+      root!.descendants = descendants;
+      parsedSvgs.push(root!);
       return {
         querySelector: (sel: string) => (hasParseerror && sel === 'parsererror' ? {} : null),
         documentElement: root,
@@ -190,7 +197,7 @@ describe('openPrintDialog', () => {
     expect(printRoot?.dataset.pageCount).toBe('3');
     expect(printRoot?.children).toHaveLength(3);
     expect(printRoot?.children.every((page) => (
-      page.className === 'hop-print-page'
+      page.className.split(' ').includes('hop-print-page')
       && page.children.length === 1
       && page.children[0]?.tagName.toLowerCase() === 'svg'
     ))).toBe(true);
@@ -248,6 +255,74 @@ describe('openPrintDialog', () => {
     expect(parsedSvgs[1]?.getAttribute('preserveAspectRatio')).toBe('none');
   });
 
+  it('namespaces SVG ids and their url(#)/href="#" references per page so pages do not share defs', async () => {
+    parsedSvgs = [];
+    const pageSvg = '<svg width="10" height="10"><defs><clipPath id="clip0"></clipPath><linearGradient id="grad"></linearGradient></defs>'
+      + '<rect clip-path="url(#clip0)" fill="url(\'#grad\')"></rect><use href="#grad" xlink:href="#clip0"></use><rect fill="#grad2"></rect></svg>';
+    const doc = {
+      fileName: 'multi.hwp',
+      pageCount: 2,
+      getPageInfo: vi.fn(() => pageInfo()),
+      renderPageSvg: vi.fn(() => pageSvg),
+    };
+
+    await openPrintDialog(doc, { print: printMock });
+
+    const [first, second] = parsedSvgs;
+    const attr = (root: FakeElement | undefined, tag: string, name: string) =>
+      root?.descendants.find((el) => el.tagName === tag)?.getAttribute(name);
+    expect(attr(first, 'clipPath', 'id')).toBe('hop-print-page-1-clip0');
+    expect(attr(second, 'clipPath', 'id')).toBe('hop-print-page-2-clip0');
+    expect(attr(first, 'linearGradient', 'id')).toBe('hop-print-page-1-grad');
+    expect(attr(second, 'rect', 'clip-path')).toBe('url(#hop-print-page-2-clip0)');
+    expect(attr(second, 'rect', 'fill')).toBe('url(#hop-print-page-2-grad)');
+    expect(attr(second, 'use', 'href')).toBe('#hop-print-page-2-grad');
+    expect(attr(second, 'use', 'xlink:href')).toBe('#hop-print-page-2-clip0');
+    expect(second?.descendants.filter((el) => el.tagName === 'rect')[1]?.getAttribute('fill')).toBe('#grad2');
+  });
+
+  it('renders with the print profile when the document supports it and falls back to renderPageSvg', async () => {
+    const withProfile = {
+      fileName: 'p.hwp',
+      pageCount: 2,
+      getPageInfo: vi.fn(() => pageInfo()),
+      renderPageSvg: vi.fn(() => '<svg></svg>'),
+      renderPageSvgWithProfile: vi.fn(() => '<svg></svg>'),
+    };
+    await openPrintDialog(withProfile, { print: printMock });
+    expect(withProfile.renderPageSvgWithProfile).toHaveBeenNthCalledWith(1, 0, 'print');
+    expect(withProfile.renderPageSvgWithProfile).toHaveBeenNthCalledWith(2, 1, 'print');
+    expect(withProfile.renderPageSvg).not.toHaveBeenCalled();
+
+    const unsupportedWasm = {
+      ...withProfile,
+      renderPageSvg: vi.fn(() => '<svg></svg>'),
+      renderPageSvgWithProfile: vi.fn(() => { throw new Error('profile rendering unsupported'); }),
+    };
+    await openPrintDialog(unsupportedWasm, { print: printMock });
+    expect(unsupportedWasm.renderPageSvg).toHaveBeenCalledTimes(2);
+  });
+
+  it('sizes each page box from its own page info', async () => {
+    const sizes = [{ width: 793.7, height: 1122.5 }, { width: 1122.5, height: 793.7 }];
+    const doc = {
+      fileName: 'mixed.hwp',
+      pageCount: 2,
+      getPageInfo: vi.fn((i: number) => pageInfo(sizes[i])),
+      renderPageSvg: vi.fn(() => '<svg></svg>'),
+    };
+
+    await openPrintDialog(doc, { print: printMock });
+
+    expect(doc.getPageInfo).toHaveBeenCalledWith(1);
+    const css = fakeDocument.head.children.find((child) => child.id === 'hop-print-style')?.textContent ?? '';
+    expect(css).toContain('@page hop-print-page-1 { size: 210mm 297mm; margin: 0; }');
+    expect(css).toContain('@page hop-print-page-2 { size: 297mm 210mm; margin: 0; }');
+    expect(css).toMatch(/\.hop-print-page-2 \{\s*page: hop-print-page-2;\s*width: 297mm;\s*height: calc\(210mm - 0\.1mm\);/);
+    const pages = fakeDocument.body.children.find((child) => child.id === 'hop-print-root')?.children ?? [];
+    expect(pages.map((page) => page.className)).toEqual(['hop-print-page hop-print-page-1', 'hop-print-page hop-print-page-2']);
+  });
+
   it('rejects malformed SVG gracefully', async () => {
     (globalThis as Record<string, unknown>).DOMParser = makeFakeDOMParser(true);
 
@@ -264,7 +339,7 @@ describe('openPrintDialog', () => {
 
     const printRoot = fakeDocument.body.children.find((c) => c.id === 'hop-print-root');
     expect(printRoot).toBeDefined();
-    const pageDiv = printRoot!.children.find((c) => c.className === 'hop-print-page');
+    const pageDiv = printRoot!.children.find((c) => c.className.split(' ').includes('hop-print-page'));
     expect(pageDiv).toBeDefined();
     expect(pageDiv!.children.length).toBe(0);
 
