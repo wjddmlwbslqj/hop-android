@@ -1,3 +1,4 @@
+import type { PrintOrientation } from '../../ui/print-job';
 import type { ChartSpec } from '../../charts/chart-spec';
 import type { WorkspaceTransferHub } from '../../host/workspace-transfer';
 import type { RangeCoord } from '../engine/cell-ref';
@@ -29,7 +30,7 @@ export interface SheetHostOptions {
    * Opens the system print dialog for the print container the host just built (desktop: the webview
    * print command, Android: the native print service). Receives the job name. Default: `window.print()`.
    */
-  print?: (jobName: string) => void | Promise<void>;
+  print?: (jobName: string, orientation: PrintOrientation) => void | Promise<void>;
 }
 
 /** The real selection: sheet, normalized range and the active (cursor) cell. */

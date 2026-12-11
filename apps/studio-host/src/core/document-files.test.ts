@@ -21,6 +21,14 @@ describe('document-files', () => {
     expect(detectDocumentFormatFromName('draft.hwp')).toBe('hwp');
   });
 
+  it('accepts spreadsheet and presentation files that the workspaces open', () => {
+    for (const name of ['book.xlsx', 'BOOK.XLS', 'data.csv', 'data.tsv', 'deck.pptx', 'deck.PPT', 'old.doc']) {
+      expect(isSupportedDocumentPath(name)).toBe(true);
+    }
+    expect(isSupportedDocumentPath('/tmp/archive.zip')).toBe(false);
+    expect(findLatestSupportedDocumentPath(['/tmp/a.pdf', '/tmp/b.xlsx', '/tmp/c.png'])).toBe('/tmp/b.xlsx');
+  });
+
   it('detects whether a path list contains a supported document', () => {
     expect(hasSupportedDocumentPath(['notes.txt', 'report.hwpx'])).toBe(true);
     expect(hasSupportedDocumentPath(['notes.txt', 'report.docx'])).toBe(true);

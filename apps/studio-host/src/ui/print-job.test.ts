@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PRINT_ROOT_ID, PRINT_STYLE_ID, removePrintJob, runPrintJob } from './print-job';
+import { PRINT_ROOT_ID, PRINT_STYLE_ID, printOrientationFromPageCss, removePrintJob, runPrintJob } from './print-job';
 
 class FakeElement {
   id = '';
@@ -39,7 +39,7 @@ class FakeDocument {
 interface FakeWindow {
   print: ReturnType<typeof vi.fn>;
   listeners: Map<string, () => void>;
-  timers: Array<{ fn: () => void; ms: number }>;
+  timers: Array<{ fn: () => void; ms: number; cleared?: boolean }>;
   addEventListener(name: string, fn: () => void): void;
   removeEventListener(name: string, fn: () => void): void;
   setTimeout(fn: () => void, ms: number): number;
@@ -52,9 +52,9 @@ function makeWindow(): FakeWindow {
     listeners: new Map(),
     timers: [],
     addEventListener(name, fn) { win.listeners.set(name, fn); },
-    removeEventListener(name) { win.listeners.delete(name); },
+    removeEventListener(name, fn) { if (win.listeners.get(name) === fn) win.listeners.delete(name); },
     setTimeout(fn, ms) { win.timers.push({ fn, ms }); return win.timers.length; },
-    clearTimeout() {},
+    clearTimeout(id) { const timer = win.timers[id - 1]; if (timer) timer.cleared = true; },
   };
   return win;
 }
@@ -100,6 +100,27 @@ describe('runPrintJob', () => {
     expect(css).toContain('.hop-print-sheet { color: #000; }');
   });
 
+  it('passes landscape orientation from the @page size to the platform print call', async () => {
+    const print = vi.fn();
+    await runPrintJob({ jobName: 'wide', pageCss: '@page { size: 297mm 210mm; margin: 0; }', buildContent() {}, print });
+    await runPrintJob({ jobName: 'tall', pageCss: '@page { size: 210mm 297mm; margin: 0; }', buildContent() {}, print });
+    expect(print).toHaveBeenNthCalledWith(1, 'wide', { landscape: true });
+    expect(print).toHaveBeenNthCalledWith(2, 'tall', { landscape: false });
+  });
+
+  it.each([
+    ['@page { size: A4 landscape; margin: 10mm; }', true],
+    ['@page { size: landscape; }', true],
+    ['@page { size: 11in 8.5in; }', true],
+    ['@page { size: 29.7cm 210mm; }', true],
+    ['@page { size: A4 portrait; }', false],
+    ['@page { size: A4; }', false],
+    ['@page { size: 210mm 297mm; }', false],
+    ['@page { margin: 0; }', false],
+  ])('reads orientation from %s', (pageCss, landscape) => {
+    expect(printOrientationFromPageCss(pageCss)).toEqual({ landscape });
+  });
+
   it('resets screen-only viewport sizing on html, body and the print root while printing', async () => {
     await runPrintJob({ jobName: 'doc', pageCss: '@page { margin: 0; }', buildContent() {}, print: vi.fn() });
     const css = style()?.textContent ?? '';
@@ -119,7 +140,7 @@ describe('runPrintJob', () => {
   it('passes the job name to the platform print call and does not also call window.print', async () => {
     const print = vi.fn();
     await runPrintJob({ jobName: 'Budget', pageCss: '', buildContent: () => undefined, print });
-    expect(print).toHaveBeenCalledWith('Budget');
+    expect(print).toHaveBeenCalledWith('Budget', { landscape: false });
     expect(win.print).not.toHaveBeenCalled();
   });
 
@@ -149,6 +170,23 @@ describe('runPrintJob', () => {
     win.listeners.get('afterprint')?.();
     expect(root()).toBeNull();
     expect(style()).toBeNull();
+  });
+
+  it('keeps a second job when the first job\'s fallback timer or afterprint listener fires late', async () => {
+    await runPrintJob({ jobName: 'first', pageCss: '', buildContent: () => undefined, print: vi.fn() });
+    const firstTimer = win.timers[0]!;
+    const firstAfterprint = win.listeners.get('afterprint')!;
+    await runPrintJob({ jobName: 'second', pageCss: '', buildContent: () => undefined, print: vi.fn() });
+
+    expect(firstTimer.cleared).toBe(true);
+    expect(win.listeners.get('afterprint')).not.toBe(firstAfterprint);
+    firstTimer.fn();
+    firstAfterprint();
+    expect(root()?.dataset.jobName).toBe('second');
+    expect(style()).not.toBeNull();
+
+    win.listeners.get('afterprint')?.();
+    expect(root()).toBeNull();
   });
 
   it('cleans up by the fallback timer when afterprint never fires', async () => {

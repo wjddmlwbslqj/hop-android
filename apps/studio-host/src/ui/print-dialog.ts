@@ -1,6 +1,6 @@
 import type { PageInfo } from '@/upstream/core';
 import { t } from '../hop-i18n';
-import { PRINT_ROOT_ID, runPrintJob } from './print-job';
+import { PRINT_ROOT_ID, runPrintJob, type PrintOrientation } from './print-job';
 
 interface PrintableDocument {
   fileName: string;
@@ -11,7 +11,7 @@ interface PrintableDocument {
 
 interface PrintDialogOptions {
   onStatus?(message: string): void;
-  print?(): void | Promise<void>;
+  print?(jobName: string, orientation: PrintOrientation): void | Promise<void>;
 }
 
 const PRINT_PAGE_HEIGHT_GUARD_MM = 0.1;

@@ -9,6 +9,7 @@ export interface HopAndroidNativeBridge {
   openExternalUrl?(url: string, chooseApp: boolean): boolean;
   shareBase64File?(base64Data: string, fileName: string, mimeType: string, mode: 'view' | 'share'): boolean;
   printWebView?(jobName: string): boolean;
+  printWebViewWithOrientation?(jobName: string, landscape: boolean): boolean;
   writeClipboard?(text: string, html: string): boolean;
   readClipboardJson?(): string;
   showTextActions?(rectJson: string, hasSelection: boolean): boolean;
@@ -206,10 +207,11 @@ export function openExternalUrlOnAndroid(url: string, chooseApp = true): boolean
   }
 }
 
-export function printWebViewOnAndroid(jobName: string): boolean {
+export function printWebViewOnAndroid(jobName: string, landscape = false): boolean {
   const bridge = getNativeBridge();
-  if (!bridge?.printWebView) return false;
   try {
+    if (bridge?.printWebViewWithOrientation) return Boolean(bridge.printWebViewWithOrientation(jobName, landscape));
+    if (!bridge?.printWebView) return false;
     return Boolean(bridge.printWebView(jobName));
   } catch {
     return false;

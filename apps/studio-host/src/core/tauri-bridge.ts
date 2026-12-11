@@ -21,6 +21,7 @@ import {
 import { loadDocumentForOpen } from './document-open';
 import { isDocBytes } from './doc';
 import { showConversionNotices } from '../ui/conversion-notices';
+import type { PrintOrientation } from '../ui/print-job';
 import { isSpreadsheetFileName, isXlsxZipBytes } from '../spreadsheet/io/spreadsheet-files';
 import { isXlsOle2Bytes } from '../spreadsheet/io/xls-legacy-read';
 import {
@@ -122,7 +123,7 @@ export interface DesktopBridgeApi {
   saveDocumentAsFormatFromCommand(format: 'hwp' | 'hwpx' | 'docx'): Promise<DesktopSaveResult | null>;
   exportPdfFromCommand(): Promise<string | null>;
   /** `jobName` names the Android print job (sheets pass their workbook title); defaults to the open document. */
-  printCurrentWebview(jobName?: string): Promise<void>;
+  printCurrentWebview(jobName?: string, orientation?: PrintOrientation): Promise<void>;
   destroyCurrentWindow(): Promise<void>;
   cancelAppQuit(): Promise<void>;
   revealInFolder(): Promise<void>;
@@ -490,9 +491,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     }
   }
 
-  async printCurrentWebview(jobName?: string): Promise<void> {
+  async printCurrentWebview(jobName?: string, orientation?: PrintOrientation): Promise<void> {
     if (this.isAndroidPlatform()) {
-      if (!printWebViewOnAndroid(jobName || this.fileName || t('hop.window.untitled'))) {
+      if (!printWebViewOnAndroid(jobName || this.fileName || t('hop.window.untitled'), orientation?.landscape ?? false)) {
         window.print();
       }
       return;

@@ -307,7 +307,7 @@ async function runPrintableDialog(
         if (statusEl) statusEl.textContent = message;
         emitStatus(services, message);
       },
-      print: desktop ? () => desktop.printCurrentWebview() : undefined,
+      print: desktop ? (_jobName, orientation) => desktop.printCurrentWebview(undefined, orientation) : undefined,
     });
     if (statusEl) statusEl.textContent = previousStatus;
   } catch (error) {

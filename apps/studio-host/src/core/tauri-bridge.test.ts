@@ -994,6 +994,24 @@ describe('TauriBridge', () => {
     expect(windowPrint).toHaveBeenCalledOnce();
   });
 
+  it('passes the page orientation to __HOP_ANDROID__.printWebViewWithOrientation when the app provides it', async () => {
+    await hydrateDesktopPlatform(async () => 'android');
+    const printWebView = vi.fn(() => true);
+    const printWebViewWithOrientation = vi.fn(() => true);
+    (globalThis as { window?: unknown }).window = {
+      __HOP_ANDROID__: { printWebView, printWebViewWithOrientation },
+      print: vi.fn(),
+    };
+
+    const bridge = new TauriBridge();
+    await bridge.printCurrentWebview('wide.xlsx', { landscape: true });
+    await bridge.printCurrentWebview('tall.hwp');
+
+    expect(printWebViewWithOrientation).toHaveBeenNthCalledWith(1, 'wide.xlsx', true);
+    expect(printWebViewWithOrientation).toHaveBeenNthCalledWith(2, 'tall.hwp', false);
+    expect(printWebView).not.toHaveBeenCalled();
+  });
+
   it('strips query and fragment suffixes when deriving filenames from Android content URIs', async () => {
     await hydrateDesktopPlatform(async () => 'android');
     const bridge = new TauriBridge();

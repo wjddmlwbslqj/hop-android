@@ -15,7 +15,7 @@ describe('createWebviewPrinter', () => {
     const shell = vi.fn(async () => undefined);
     const d = deps({ getShellPrinter: () => shell });
     await createWebviewPrinter(d)('Book1 - Sheet1');
-    expect(shell).toHaveBeenCalledWith('Book1 - Sheet1');
+    expect(shell).toHaveBeenCalledWith('Book1 - Sheet1', { landscape: false });
     expect(d.printOnAndroid).not.toHaveBeenCalled();
     expect(d.printWindow).not.toHaveBeenCalled();
   });
@@ -29,14 +29,16 @@ describe('createWebviewPrinter', () => {
   it('uses the Android print service without a shell bridge', async () => {
     const d = deps({ printOnAndroid: vi.fn(() => true) });
     await createWebviewPrinter(d)('Budget');
-    expect(d.printOnAndroid).toHaveBeenCalledWith('Budget');
+    expect(d.printOnAndroid).toHaveBeenCalledWith('Budget', false);
+    await createWebviewPrinter(d)('Wide', { landscape: true });
+    expect(d.printOnAndroid).toHaveBeenLastCalledWith('Wide', true);
     expect(d.printWindow).not.toHaveBeenCalled();
   });
 
   it('falls back to window.print when nothing else can print', async () => {
     const d = deps();
     await createWebviewPrinter(d)('x');
-    expect(d.printOnAndroid).toHaveBeenCalledWith('x');
+    expect(d.printOnAndroid).toHaveBeenCalledWith('x', false);
     expect(d.printWindow).toHaveBeenCalledTimes(1);
   });
 

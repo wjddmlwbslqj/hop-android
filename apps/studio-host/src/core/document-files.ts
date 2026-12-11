@@ -14,10 +14,16 @@ export function detectDocumentFormatFromName(value: string): DocumentFormat {
   return 'hwp';
 }
 
+const OPENABLE_FILE_EXTENSIONS = [
+  '.hwp', '.hwpx', '.docx', '.doc',
+  '.xlsx', '.xls', '.csv', '.tsv',
+  '.pptx', '.ppt',
+] as const;
+
 export function isSupportedDocumentPath(value: string): boolean {
   if (isContentUri(value)) return true;
   const clean = value.trim().split(/[?#]/, 1)[0]?.toLowerCase() ?? '';
-  return clean.endsWith('.hwp') || clean.endsWith('.hwpx') || clean.endsWith('.docx') || clean.endsWith('.doc');
+  return OPENABLE_FILE_EXTENSIONS.some((extension) => clean.endsWith(extension));
 }
 
 /** Word 97-2003 binary name; such a file is edited through the DOCX pipeline and must not be saved back as ZIP. */

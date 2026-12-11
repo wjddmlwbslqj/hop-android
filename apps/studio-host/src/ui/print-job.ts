@@ -13,6 +13,21 @@ export const PRINT_STYLE_ID = 'hop-print-style';
 
 const CLEANUP_FALLBACK_MS = 5 * 60 * 1000;
 
+export interface PrintOrientation {
+  landscape: boolean;
+}
+
+const PAGE_SIZE_DECLARATION = /@page\s*\{[^}]*?\bsize\s*:\s*([^;}]+)/i;
+const LENGTH_WITH_UNIT = /(-?\d*\.?\d+)\s*(mm|cm|in|px|pt|pc|q)\b/gi;
+const UNIT_IN_MM: Record<string, number> = { mm: 1, cm: 10, q: 0.25, in: 25.4, pt: 25.4 / 72, pc: 25.4 / 6, px: 25.4 / 96 };
+
+export function printOrientationFromPageCss(pageCss: string): PrintOrientation {
+  const size = PAGE_SIZE_DECLARATION.exec(pageCss)?.[1]?.trim().toLowerCase() ?? '';
+  if (/\blandscape\b/.test(size)) return { landscape: true };
+  const lengths = [...size.matchAll(LENGTH_WITH_UNIT)].map(([, value, unit]) => Number(value) * UNIT_IN_MM[unit!.toLowerCase()]!);
+  return { landscape: lengths.length === 2 && lengths[0]! > lengths[1]! };
+}
+
 export interface PrintJobOptions {
   /** Shown by the system print service (Android job name, PDF file name suggestion). */
   jobName: string;
@@ -25,7 +40,7 @@ export interface PrintJobOptions {
   /** Fills the empty container with the printable pages. May be async and may report progress itself. */
   buildContent(root: HTMLElement): void | Promise<void>;
   /** Opens the platform print dialog. Default: `window.print()`. */
-  print?: (jobName: string) => void | Promise<void>;
+  print?: (jobName: string, orientation: PrintOrientation) => void | Promise<void>;
   /** Receives the "opening the print dialog" status after the content is ready. */
   onStatus?(message: string): void;
 }
@@ -102,6 +117,7 @@ function nextFrame(): Promise<void> {
  * A failed build or print removes the container again and rethrows.
  */
 export async function runPrintJob(options: PrintJobOptions): Promise<void> {
+  disarmActiveJobCleanup();
   const root = mountPrintShell(options);
   try {
     await options.buildContent(root);
@@ -113,23 +129,44 @@ export async function runPrintJob(options: PrintJobOptions): Promise<void> {
   options.onStatus?.(t('hop.status.openingPrintDialog'));
   await nextFrame();
 
-  let cleaned = false;
-  let cleanupTimer: number | undefined;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    if (cleanupTimer !== undefined) window.clearTimeout(cleanupTimer);
-    removePrintJob();
-  };
-  window.addEventListener('afterprint', cleanup, { once: true });
-
+  const jobCleanup = armJobCleanup();
   try {
-    if (options.print) await options.print(options.jobName);
+    if (options.print) await options.print(options.jobName, printOrientationFromPageCss(options.pageCss));
     else window.print();
-    if (!cleaned) cleanupTimer = window.setTimeout(cleanup, CLEANUP_FALLBACK_MS);
+    jobCleanup.armFallbackTimer();
   } catch (error) {
-    window.removeEventListener('afterprint', cleanup);
-    cleanup();
+    jobCleanup.cleanup();
     throw error;
   }
+}
+
+interface JobCleanup {
+  cleanup(): void;
+  armFallbackTimer(): void;
+}
+
+let disarmActiveJobCleanup: () => void = () => {};
+
+function armJobCleanup(): JobCleanup {
+  let finished = false;
+  let fallbackTimer: number | undefined;
+  const disarm = () => {
+    finished = true;
+    if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+    window.removeEventListener('afterprint', cleanup);
+    if (disarmActiveJobCleanup === disarm) disarmActiveJobCleanup = () => {};
+  };
+  const cleanup = () => {
+    if (finished) return;
+    disarm();
+    removePrintJob();
+  };
+  disarmActiveJobCleanup = disarm;
+  window.addEventListener('afterprint', cleanup, { once: true });
+  return {
+    cleanup,
+    armFallbackTimer() {
+      if (!finished) fallbackTimer = window.setTimeout(cleanup, CLEANUP_FALLBACK_MS);
+    },
+  };
 }
