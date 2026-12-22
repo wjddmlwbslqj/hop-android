@@ -15,6 +15,7 @@ export interface HopAndroidNativeBridge {
   hideTextActions?(): boolean;
   speakText?(text: string, rate: number): boolean;
   stopSpeaking?(): boolean;
+  takePendingOAuthCallbackUrl?(): string;
 }
 
 export type AndroidTextAction = 'cut' | 'copy' | 'paste' | 'select-all';
@@ -42,6 +43,7 @@ type AndroidWindow = Window & {
 };
 
 const ANDROID_OPEN_URI_EVENT = 'hop-android-open-uri';
+const ANDROID_OAUTH_CALLBACK_EVENT = 'hop-android-oauth-callback';
 const ANDROID_PICKER_RESULT_EVENT = 'hop-android-picker-result';
 const ANDROID_TEXT_ACTION_EVENT = 'hop-android-text-action';
 const ANDROID_TEXT_ACTIONS = new Set<AndroidTextAction>(['cut', 'copy', 'paste', 'select-all']);
@@ -393,5 +395,31 @@ export function subscribeAndroidTextAction(
   win.addEventListener(ANDROID_TEXT_ACTION_EVENT, listener);
   return () => {
     win.removeEventListener?.(ANDROID_TEXT_ACTION_EVENT, listener);
+  };
+}
+
+export function takePendingAndroidOAuthCallback(): string | null {
+  const bridge = getNativeBridge();
+  if (!bridge?.takePendingOAuthCallbackUrl) return null;
+  try {
+    const raw = bridge.takePendingOAuthCallbackUrl();
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeAndroidOAuthCallback(handler: (url: string) => void): () => void {
+  const win = getAndroidWindow();
+  if (!win || typeof win.addEventListener !== 'function') return () => {};
+  const listener = (event: Event) => {
+    const url = ((event as CustomEvent).detail as { url?: unknown } | undefined)?.url;
+    if (typeof url === 'string' && url.trim()) {
+      handler(url.trim());
+    }
+  };
+  win.addEventListener(ANDROID_OAUTH_CALLBACK_EVENT, listener);
+  return () => {
+    win.removeEventListener?.(ANDROID_OAUTH_CALLBACK_EVENT, listener);
   };
 }

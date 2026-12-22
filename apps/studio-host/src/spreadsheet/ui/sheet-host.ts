@@ -120,9 +120,16 @@ export function mountSheetHost(options: SheetHostOptions): SheetHostController {
     isVisible: () => ctx.state.visible,
     show,
     hide,
-    openBlank: () => open(createSampleWorkbook('blank', ctx.lang())),
-    openSample: (id) => open(createSampleWorkbook(id, ctx.lang())),
+    openBlank: () => {
+      options.onWorkbookReset?.();
+      open(createSampleWorkbook('blank', ctx.lang()));
+    },
+    openSample: (id) => {
+      options.onWorkbookReset?.();
+      open(createSampleWorkbook(id, ctx.lang()));
+    },
     async openFileBytes(bytes, fileName) {
+      options.onWorkbookReset?.();
       open(await actions.file.readWorkbook(bytes, fileName));
       options.onStatusMessage?.(t('hop.sheet.openedFile', { name: fileName }));
     },

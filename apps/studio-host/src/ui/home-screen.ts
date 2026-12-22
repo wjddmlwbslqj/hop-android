@@ -8,6 +8,10 @@ import {
   DOCUMENT_TEMPLATES,
   type DocumentTemplateId,
 } from '../host/wordcraft/document-templates';
+import {
+  providerLabelKey,
+  type DriveMountSummary,
+} from '../drive/drive-types';
 import type { SampleWorkbookId } from '../spreadsheet/engine/sample-workbooks';
 import type { SampleDeckId } from '../presentation/model/sample-decks';
 
@@ -24,6 +28,9 @@ interface HomeScreenActions {
   createFromTemplate?: (templateId: DocumentTemplateId, format: 'docx' | 'hwp') => void;
   openSpreadsheet?: (sampleId?: SampleWorkbookId) => void;
   openPresentation?: (sampleId?: SampleDeckId) => void;
+  listMountedDrives?: () => Promise<DriveMountSummary[]>;
+  openDriveExplorer?: (mountId?: string) => void;
+  connectNewDrive?: () => void;
   onBeforeDocumentReplace?: () => void;
   onDocumentLoaded(payload: unknown): void;
   setMessage(message: string): void;
@@ -31,6 +38,8 @@ interface HomeScreenActions {
 
 export class HomeScreen {
   private root: HTMLElement;
+  private driveSection: HTMLElement;
+  private driveGrid: HTMLElement;
   private recentSection: HTMLElement;
   private recentTrack: HTMLElement;
   private recentHint: HTMLElement;
@@ -50,6 +59,8 @@ export class HomeScreen {
   ) {
     this.bridge = (bridge && typeof bridge === 'object') ? bridge as HomeScreenBridge : {};
     this.root = this.build();
+    this.driveSection = this.root.querySelector('.hop-drive-home-section') as HTMLElement;
+    this.driveGrid = this.root.querySelector('.hop-drive-home-grid') as HTMLElement;
     this.recentSection = this.root.querySelector('.home-recent') as HTMLElement;
     this.recentTrack = this.root.querySelector('.home-recent-track') as HTMLElement;
     this.recentHint = this.root.querySelector('.home-recent-hint') as HTMLElement;
@@ -65,7 +76,11 @@ export class HomeScreen {
     this.container.classList.toggle('home-visible', !hasDocument);
     if (hasDocument) return;
 
-    const recentDocuments = await this.loadRecentDocuments();
+    const [recentDocuments, mountedDrives] = await Promise.all([
+      this.loadRecentDocuments(),
+      this.loadMountedDrives(),
+    ]);
+    this.renderMountedDrives(mountedDrives);
     this.renderRecentDocuments(recentDocuments);
   }
 
@@ -75,6 +90,7 @@ export class HomeScreen {
     root.hidden = true;
     root.append(
       this.createHero(),
+      this.createDriveSection(),
       this.createTemplatesSection(),
       this.createSpreadsheetSection(),
       this.createPresentationSection(),
@@ -82,6 +98,26 @@ export class HomeScreen {
       this.createDropHint(),
     );
     return root;
+  }
+
+  private createDriveSection(): HTMLElement {
+    const section = document.createElement('section');
+    section.className = 'hop-drive-home-section';
+    const header = document.createElement('div');
+    header.className = 'home-section-header';
+    const heading = document.createElement('h2');
+    heading.className = 'home-section-title';
+    heading.textContent = t('hop.drive.sectionTitle');
+    header.appendChild(heading);
+
+    const hint = document.createElement('p');
+    hint.className = 'home-recent-hint';
+    hint.textContent = t('hop.drive.sectionHint');
+
+    const grid = document.createElement('div');
+    grid.className = 'hop-drive-home-grid';
+    section.append(header, hint, grid);
+    return section;
   }
 
   private createPresentationSection(): HTMLElement {
@@ -341,6 +377,64 @@ export class HomeScreen {
     } catch (error) {
       console.warn('[home-screen] recent document load failed:', error);
       return [];
+    }
+  }
+
+  private async loadMountedDrives(): Promise<DriveMountSummary[]> {
+    if (!this.actions.listMountedDrives) return [];
+    try {
+      return await this.actions.listMountedDrives();
+    } catch {
+      return [];
+    }
+  }
+
+  private renderMountedDrives(mounts: DriveMountSummary[]): void {
+    const show = Boolean(this.actions.openDriveExplorer || this.actions.connectNewDrive);
+    this.driveSection.hidden = !show;
+    if (!show) return;
+
+    this.driveGrid.replaceChildren();
+    for (const mount of mounts) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'hop-drive-home-card';
+      const top = document.createElement('div');
+      top.className = 'hop-drive-home-card-top';
+      const title = document.createElement('span');
+      title.className = 'home-action-title';
+      title.textContent = mount.name;
+      const badge = document.createElement('span');
+      badge.className = 'hop-drive-home-badge';
+      badge.textContent = mount.connected ? t('hop.drive.connectedBadge') : t(providerLabelKey(mount.kind));
+      top.append(title, badge);
+      const desc = document.createElement('span');
+      desc.className = 'home-action-description';
+      desc.textContent = mount.accountLabel
+        ? `${t(providerLabelKey(mount.kind))} · ${mount.accountLabel}`
+        : t(providerLabelKey(mount.kind));
+      card.append(top, desc);
+      card.addEventListener('click', () => {
+        this.actions.openDriveExplorer?.(mount.id);
+      });
+      this.driveGrid.appendChild(card);
+    }
+
+    if (this.actions.connectNewDrive) {
+      const addCard = document.createElement('button');
+      addCard.type = 'button';
+      addCard.className = 'hop-drive-home-card is-connect';
+      const title = document.createElement('span');
+      title.className = 'home-action-title';
+      title.textContent = t('hop.drive.connectTitle');
+      const desc = document.createElement('span');
+      desc.className = 'home-action-description';
+      desc.textContent = t('hop.drive.connectDesc');
+      addCard.append(title, desc);
+      addCard.addEventListener('click', () => {
+        this.actions.connectNewDrive?.();
+      });
+      this.driveGrid.appendChild(addCard);
     }
   }
 

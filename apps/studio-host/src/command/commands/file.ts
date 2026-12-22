@@ -11,6 +11,7 @@ import { openOrShareFileOnAndroid } from '../../core/android-bridge';
 import { newSpreadsheetCommand } from '../../spreadsheet/spreadsheet-commands';
 import { newPresentationCommand } from '../../presentation/presentation-commands';
 import { exportImagesCommand } from '../../host/deckcraft/export-images';
+import { openDriveCommand, saveToDriveCommand } from '../../drive/drive-commands';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
 import { t } from '../../hop-i18n';
 
@@ -34,6 +35,13 @@ type DesktopRecentBridge = Pick<
 >;
 
 const upstreamById = new Map(upstreamFileCommands.map((command) => [command.id, command]));
+let remoteDocumentSaveHandler: (() => Promise<boolean>) | null = null;
+
+export function registerRemoteDocumentSaveHandler(
+  handler: (() => Promise<boolean>) | null,
+): void {
+  remoteDocumentSaveHandler = handler;
+}
 // HOP owns save format choices and PDF export through native paths. Browser-only
 // commands must be reviewed explicitly instead of arriving through group merge.
 const browserOnlyFileCommands = new Set([
@@ -243,6 +251,14 @@ const desktopCommands = new Map<string, CommandDef>([
     });
   })],
   ['file:save', withDesktopOverride('file:save', async (services) => {
+    if (remoteDocumentSaveHandler) {
+      let handled = false;
+      await runDesktopAction(services, t('command.file.save.label'), async () => {
+        emitStatus(services, t('hop.status.saving'));
+        handled = await remoteDocumentSaveHandler!();
+      });
+      if (handled) return;
+    }
     const desktop = desktopBridge(services.wasm);
     if (!desktop) {
       if (isDocxActive(services.wasm)) {
@@ -482,6 +498,8 @@ const hopOnlyCommands: CommandDef[] = [
       });
     },
   },
+  openDriveCommand,
+  saveToDriveCommand,
   newSpreadsheetCommand,
   newPresentationCommand,
   exportImagesCommand,

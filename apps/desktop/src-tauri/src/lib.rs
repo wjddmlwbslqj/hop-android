@@ -1,5 +1,6 @@
 mod app_quit;
 mod commands;
+mod drive;
 mod font_catalog;
 #[cfg(target_os = "linux")]
 mod linux_runtime;
@@ -39,6 +40,13 @@ use commands::{
     record_recent_document, render_document_preview, render_page_svg, reveal_in_folder,
     take_pending_open_paths,
 };
+use drive::commands::{
+    drive_add_mount, drive_create_folder, drive_delete_entry, drive_list_entries,
+    drive_list_mounts, drive_oauth_cancel, drive_oauth_complete_url, drive_oauth_poll,
+    drive_oauth_start, drive_read_file, drive_remove_mount, drive_rename_entry, drive_test_mount,
+    drive_write_file,
+};
+use drive::oauth::DriveOAuthState;
 use state::AppState;
 use updates::{get_update_state, restart_to_apply_update, start_update_install};
 
@@ -49,6 +57,7 @@ pub fn run() {
 
     let mut builder = tauri::Builder::default()
         .manage(AppState::default())
+        .manage(DriveOAuthState::default())
         .plugin(tauri_plugin_log::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -132,6 +141,20 @@ pub fn run() {
             start_update_install,
             restart_to_apply_update,
             init_ui_locale,
+            drive_list_mounts,
+            drive_add_mount,
+            drive_remove_mount,
+            drive_test_mount,
+            drive_oauth_start,
+            drive_oauth_poll,
+            drive_oauth_complete_url,
+            drive_oauth_cancel,
+            drive_list_entries,
+            drive_read_file,
+            drive_write_file,
+            drive_create_folder,
+            drive_rename_entry,
+            drive_delete_entry,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build HOP app");

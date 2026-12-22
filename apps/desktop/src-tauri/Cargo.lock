@@ -2107,12 +2107,15 @@ dependencies = [
 name = "hop-desktop"
 version = "0.5.4"
 dependencies = [
+ "base64 0.22.1",
  "hop-rhwp-adapter",
  "objc2-app-kit",
  "objc2-foundation",
  "open",
+ "roxmltree 0.21.1",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -2123,6 +2126,8 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "tempfile",
+ "ureq",
+ "url",
  "usvg 0.45.1",
  "uuid",
  "webkit2gtk",

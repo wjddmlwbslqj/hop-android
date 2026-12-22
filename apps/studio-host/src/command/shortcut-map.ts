@@ -39,6 +39,8 @@ const HANGUL_TO_LATIN_KEY: Record<string, string> = {
 const hopShortcuts: [ShortcutDef, string][] = [
   [{ key: 'n', ctrl: true, shift: true }, 'file:new-window'],
   [{ key: 'o', ctrl: true, alt: true }, 'file:open-recent'],
+  [{ key: 'd', code: 'KeyD', ctrl: true, alt: true }, 'file:open-drive'],
+  [{ key: 'ㅇ', code: 'KeyD', ctrl: true, alt: true }, 'file:open-drive'],
   // 한글 편집 / 한컴 스타일 단축키 보강
   [{ key: 'n', alt: true }, 'file:new-doc'],
   [{ key: 'g', alt: true }, 'edit:goto'],
@@ -107,6 +109,7 @@ const NO_DOCUMENT_SHORTCUT_COMMANDS = new Set([
   'file:new-window',
   'file:open',
   'file:open-recent',
+  'file:open-drive',
   'file:save',
   'file:save-as',
   'file:print',

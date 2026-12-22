@@ -50,6 +50,10 @@ export function createFileActions(ctx: SheetHostContext): FileActions {
       // Edits made while the file is written belong to no saved file: only the snapshotted version is clean.
       const snapshotVersion = ctx.state.version;
       const { bytes, report } = await writeXlsx(wb);
+      if (await ctx.options.onSaveBytes?.(bytes, fileName, 'xlsx')) {
+        if (ctx.state.workbook === wb) ctx.markSaved(snapshotVersion);
+        return;
+      }
       // The notice about changes made to fit the file format replaces the plain "saved" toast.
       deliver(bytes, fileName, XLSX_MIME, !notices.afterWrite(report));
       // Only the workbook format keeps formatting and charts; a CSV copy does not make the document "saved".

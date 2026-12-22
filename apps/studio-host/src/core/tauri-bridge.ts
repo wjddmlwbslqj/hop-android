@@ -135,6 +135,12 @@ export interface DesktopBridgeApi {
   getActiveDocumentMeta(): ActiveDocumentMeta;
   syncActiveTabDocument(meta: ActiveDocumentMeta & { dirty: boolean }): void;
   clearActiveTabDocument(): void;
+  openDocumentFromBytes(bytes: Uint8Array, fileName: string): Promise<DesktopLoadPayload | null>;
+  serializeCurrentDocument(preferredFormat?: 'hwp' | 'hwpx' | 'docx'): Promise<{
+    bytes: Uint8Array;
+    format: 'hwp' | 'hwpx' | 'docx';
+  }>;
+  markDocumentSavedExternally(fileName: string, format: DocumentFormat): DesktopSaveResult;
 }
 
 export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
@@ -520,7 +526,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   markDocumentDirty(): void {
     if (!this.docId || this.dirty) return;
     this.dirty = true;
-    if (!this.isAndroidContentDoc(this.docId)) {
+    if (!this.isVirtualDoc(this.docId)) {
       void this.invoke<void>('mark_document_dirty', { docId: this.docId }).catch((error: unknown) => {
         console.warn('[TauriBridge] native dirty state update failed:', error);
       });
@@ -564,6 +570,81 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     this.updateDocumentTitle();
   }
 
+  async openDocumentFromBytes(
+    bytes: Uint8Array,
+    fileName: string,
+  ): Promise<DesktopLoadPayload | null> {
+    return this.withDocumentOperation(async () => {
+      if (!(await this.confirmReadyForDocumentReplacement())) return null;
+      const previousDocId = this.docId;
+      const info = await loadDocumentForOpen(this, bytes, fileName);
+      if (!info) return null;
+      this.docId = `remote-${Date.now()}`;
+      this.sourcePath = null;
+      this.sourceFormat =
+        (await isDocxBytes(bytes)) || detectDocumentFormatFromName(fileName) === 'docx'
+          ? 'docx'
+          : this.normalizedSourceFormat(super.getSourceFormat());
+      this.revision = 0;
+      this.dirty = false;
+      this.requiresPasswordForSave = false;
+      this.fileName = fileName;
+      this.updateDocumentTitle();
+      if (previousDocId && !this.isVirtualDoc(previousDocId)) {
+        await this.closeNativeDocument(previousDocId);
+      }
+      return {
+        docInfo: info,
+        message: t('ui.sbMessage.filePages', { p1: fileName, p2: info.pageCount }),
+        sourceBytes: bytes,
+      };
+    });
+  }
+
+  async serializeCurrentDocument(preferredFormat?: 'hwp' | 'hwpx' | 'docx'): Promise<{
+    bytes: Uint8Array;
+    format: 'hwp' | 'hwpx' | 'docx';
+  }> {
+    this.ensureDocumentLoaded();
+    const targetFormat: 'hwp' | 'hwpx' | 'docx' =
+      preferredFormat ??
+      (this.sourceFormat === 'docx' ? 'docx' : this.sourceFormat === 'hwpx' ? 'hwpx' : 'hwp');
+    if (targetFormat === 'docx') {
+      return {
+        bytes: await exportWasmToDocx(this as unknown as DocxExportWasm),
+        format: 'docx',
+      };
+    }
+    if (targetFormat === 'hwpx') {
+      return {
+        bytes: this.exportHwpxBytes(),
+        format: 'hwpx',
+      };
+    }
+    return {
+      bytes: super.exportHwp(),
+      format: 'hwp',
+    };
+  }
+
+  markDocumentSavedExternally(fileName: string, format: DocumentFormat): DesktopSaveResult {
+    const docId = this.ensureDocumentLoaded();
+    this.sourceFormat = format;
+    this.fileName = fileName;
+    this.revision += 1;
+    this.dirty = false;
+    this.requiresPasswordForSave = false;
+    this.updateDocumentTitle();
+    return {
+      docId,
+      sourcePath: this.sourcePath,
+      format,
+      revision: this.revision,
+      dirty: false,
+      warnings: [],
+    };
+  }
+
   // A password or native dialog can stay open while Finder/menu events arrive.
   // Keep each document transaction exclusive; internal safety saves share its lock.
   private async withDocumentOperation<T>(operation: () => Promise<T>): Promise<T> {
@@ -588,7 +669,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   private async closeNativeDocument(docId: string): Promise<void> {
-    if (this.isAndroidContentDoc(docId)) return;
+    if (this.isVirtualDoc(docId)) return;
     try {
       await this.invoke<void>('close_document', { docId });
     } catch (error) {
@@ -938,6 +1019,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   private isAndroidContentDoc(docId: string | null): boolean {
     return Boolean(docId && docId.startsWith('android-'));
+  }
+
+  private isVirtualDoc(docId: string | null): boolean {
+    return Boolean(docId && (docId.startsWith('android-') || docId.startsWith('remote-')));
   }
 
   private extractFileNameFromUri(uri: string): string {

@@ -22,8 +22,10 @@
           <div class="md-item" data-cmd="file:new-window"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.newWindow">새 창</span><span class="md-shortcut">Ctrl+Shift+N</span></div>
           <div class="md-item" data-cmd="file:open"><span class="md-icon"></span><span class="md-label" data-i18n="command.file.open.label">열기</span><span class="md-shortcut">Ctrl+O</span></div>
           <div class="md-item" data-cmd="file:open-recent"><span class="md-icon"></span><span class="md-label" data-i18n="menu.file.label.x625d99">최근 문서</span><span class="md-shortcut">Ctrl+Alt+O</span></div>
+          <div class="md-item" data-cmd="file:open-drive"><span class="md-icon"></span><span class="md-label" data-i18n="hop.drive.commandOpen">네트워크 드라이브에서 열기...</span><span class="md-shortcut">Ctrl+Alt+D</span></div>
           <div class="md-item disabled" data-cmd="file:save"><span class="md-icon icon-save"></span><span class="md-label" data-i18n="command.file.save.label">저장</span><span class="md-shortcut">Ctrl+S</span></div>
           <div class="md-item disabled" data-cmd="file:save-as"><span class="md-icon"></span><span class="md-label" data-i18n="command.file.saveAs.registryLabel">다른 이름으로 저장</span><span class="md-shortcut">Ctrl+Shift+S</span></div>
+          <div class="md-item" data-cmd="file:save-to-drive"><span class="md-icon icon-save"></span><span class="md-label" data-i18n="hop.drive.commandSave">네트워크 드라이브에 저장...</span></div>
           <div class="md-item disabled" data-cmd="file:save-as-docx"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.saveAsDocx">DOCX로 저장...</span></div>
           <div class="md-item disabled" data-cmd="file:save-as-hwp"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.saveAsHwp">HWP로 저장...</span></div>
           <div class="md-item disabled" data-cmd="file:save-as-hwpx"><span class="md-icon"></span><span class="md-label" data-i18n="hop.menu.saveAsHwpx">HWPX로 저장...</span></div>
@@ -435,6 +437,7 @@
         <button type="button" class="hop-app-switch-btn" data-app-target="spreadsheet">📊 <span data-i18n="hop.appSwitcher.sheet">시트</span></button>
         <button type="button" class="hop-app-switch-btn" data-app-target="presentation">📽️ <span data-i18n="hop.appSwitcher.slides">슬라이드</span></button>
       </div>
+      <button type="button" id="hop-drive-quick-btn" class="hop-drive-quick-btn" title="네트워크 드라이브" data-i18n-title="hop.drive.explorerTitle">☁️ <span data-i18n="hop.drive.quickButton">드라이브</span></button>
     </div>
 
     <!-- 아이콘 툴바 -->

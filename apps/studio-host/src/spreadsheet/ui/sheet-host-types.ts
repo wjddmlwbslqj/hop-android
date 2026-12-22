@@ -30,6 +30,10 @@ export interface SheetHostOptions {
    * print command, Android: the native print service). Receives the job name. Default: `window.print()`.
    */
   print?: (jobName: string) => void | Promise<void>;
+  /** Saves `.xlsx` / `.csv` bytes to a mounted remote drive when bound; returns true if handled. */
+  onSaveBytes?: (bytes: Uint8Array, fileName: string, format: 'xlsx' | 'csv') => Promise<boolean>;
+  /** Notifies the shell when a new/local workbook replaces the active one (to clear drive binding). */
+  onWorkbookReset?: () => void;
 }
 
 /** The real selection: sheet, normalized range and the active (cursor) cell. */

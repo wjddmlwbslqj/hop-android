@@ -105,6 +105,12 @@ import {
 import { OPEN_PRESENTATION_EVENT } from './presentation/presentation-commands';
 import { SLIDE_COMMAND_EVENT, runSlideCommand } from './presentation/slide-command-ids';
 import { isPresentationFileName } from './presentation/io/presentation-files';
+import { DriveController } from './drive/drive-controller';
+import { createTauriDriveClient } from './drive/drive-client';
+import { DRIVE_OPEN_EVENT, DRIVE_SAVE_EVENT } from './drive/drive-commands';
+import { registerRemoteDocumentSaveHandler } from './command/commands/file';
+import { exportSheetToDelimited } from './spreadsheet/io/csv-codec';
+import { encodeCsvText } from './spreadsheet/ui/csv-decode';
 
 const wasm = createBridge();
 const sheetPrinter = createDefaultWebviewPrinter(() => wasm);
@@ -142,6 +148,7 @@ let formatMode: DocumentFormatModeController | null = null;
 let sheetHost: SheetHostController | null = null;
 let presentationHost: PresentationHostController | null = null;
 let tableSheetPane: TableSheetPaneController | null = null;
+let driveController: DriveController | null = null;
 let activeDocumentGeneration = 0;
 
 // 상태 바 요소
@@ -166,6 +173,80 @@ document.addEventListener(MODAL_DIALOG_CLOSED_EVENT, () => {
   if (inputHandler?.isActive()) inputHandler.focus();
 });
 
+function createDriveController(): DriveController {
+  return new DriveController(createTauriDriveClient(), {
+    getAppMode: () => getAppMode(),
+    hasOpenDocument: () => wasm.pageCount > 0,
+    getDefaultFileName: (mode) => {
+      if (mode === 'spreadsheet') return sheetHost?.getWorkbook().title || 'sheet.xlsx';
+      if (mode === 'presentation') return presentationHost?.getDeck().title || 'presentation.pptx';
+      return (wasm as Partial<DesktopBridgeApi>).getActiveDocumentMeta?.().fileName
+        || wasm.fileName
+        || t('hop.window.untitled');
+    },
+    getDefaultFormat: (mode) => {
+      if (mode === 'spreadsheet') return 'xlsx';
+      if (mode === 'presentation') return 'pptx';
+      return resolveActiveFormat();
+    },
+    openDocumentBytes: async (bytes, fileName) => {
+      const desktop = wasm as Partial<DesktopBridgeApi>;
+      if (desktop.openDocumentFromBytes) {
+        const payload = await desktop.openDocumentFromBytes(bytes, fileName);
+        if (!payload) return false;
+        await initializeDocument(payload.docInfo, payload.message, payload.sourceBytes);
+        return true;
+      }
+      await loadFile(new File([new Uint8Array(bytes)], fileName));
+      return wasm.pageCount > 0;
+    },
+    openSheetBytes: async (bytes, fileName) => {
+      await workspaceFiles.openBytes('spreadsheet', bytes, fileName);
+      return true;
+    },
+    openSlideBytes: async (bytes, fileName) => {
+      await workspaceFiles.openBytes('presentation', bytes, fileName);
+      return true;
+    },
+    confirmDiscardSheet: async () => (!sheetHost?.isDirty() ? true : confirmWorkspaceDiscard('spreadsheet')),
+    confirmDiscardPresentation: async () => (!presentationHost?.isDirty() ? true : confirmWorkspaceDiscard('presentation')),
+    onMountsChanged: () => {
+      void homeScreen?.refresh(wasm.pageCount > 0);
+    },
+    serializer: {
+      serializeDocument: async (format) => {
+        const desktop = wasm as Partial<DesktopBridgeApi>;
+        if (!desktop.serializeCurrentDocument) {
+          throw new Error(t('hop.drive.desktopRequired'));
+        }
+        return desktop.serializeCurrentDocument(format);
+      },
+      markDocumentSaved: (fileName, format) => {
+        const desktop = wasm as Partial<DesktopBridgeApi>;
+        const result = desktop.markDocumentSavedExternally?.(fileName, format);
+        if (result) eventBus.emit('desktop-document-saved', result);
+      },
+      serializeSheet: async (format) => {
+        if (!sheetHost) throw new Error('Sheet host unavailable');
+        if (format === 'csv') {
+          const wb = sheetHost.getWorkbook();
+          const active = wb.sheets[wb.activeSheetIndex] ?? wb.sheets[0];
+          return encodeCsvText(exportSheetToDelimited(active, ','), false);
+        }
+        return sheetHost.exportXlsxBytes();
+      },
+      markSheetSaved: () => sheetHost?.markSaved(),
+      serializePresentation: async () => {
+        if (!presentationHost) throw new Error('Presentation host unavailable');
+        return presentationHost.exportPptxBytes();
+      },
+      markPresentationSaved: () => presentationHost?.markClean(),
+      notifyToast: (message) => showToast({ message }),
+      setStatus: (message) => statusScope.set(getAppMode(), message),
+    },
+  });
+}
+
 async function initialize(): Promise<void> {
   const msg = sbMessage();
   try {
@@ -185,6 +266,11 @@ async function initialize(): Promise<void> {
 
     const container = document.getElementById('scroll-container')!;
     canvasView = new CanvasView(container, wasm, eventBus, rendererSession);
+    driveController = createDriveController();
+    registerRemoteDocumentSaveHandler(async () => {
+      if (!driveController?.bindings.get('document')) return false;
+      return Boolean(await driveController.trySaveBound('document'));
+    });
     homeScreen = new HomeScreen(container, wasm, {
       openFile: () => {
         dispatcher.dispatch('file:open');
@@ -209,6 +295,13 @@ async function initialize(): Promise<void> {
         if (sampleId && sampleId !== 'blank') presentationHost.openSample(sampleId);
         else presentationHost.openBlank();
         syncAppSwitcherUi('presentation');
+      },
+      listMountedDrives: () => driveController?.listMounts() ?? Promise.resolve([]),
+      openDriveExplorer: (mountId) => {
+        void driveController?.openExplorer(mountId);
+      },
+      connectNewDrive: () => {
+        void driveController?.openConnectDialog();
       },
       onBeforeDocumentReplace: () => {
         tabManager?.snapshotActiveTab();
@@ -351,6 +444,10 @@ async function initialize(): Promise<void> {
       },
       onOpenFilePicker: () => openWorkspaceFilePicker('spreadsheet'),
       onStatusMessage: (message) => statusScope.set('spreadsheet', message),
+      onSaveBytes: (bytes, fileName, format) =>
+        driveController?.saveBoundBytes('spreadsheet', bytes, fileName, format) ??
+        Promise.resolve(false),
+      onWorkbookReset: () => driveController?.clearBinding('spreadsheet'),
       print: sheetPrinter,
     });
     if (import.meta.env.DEV) (window as any).__sheetHost = sheetHost; // E2E only, like __wasm above
@@ -369,12 +466,19 @@ async function initialize(): Promise<void> {
       },
       onOpenFilePicker: () => openWorkspaceFilePicker('presentation'),
       onStatusMessage: (message) => statusScope.set('presentation', message),
+      onSaveBytes: (bytes, fileName) =>
+        driveController?.saveBoundBytes('presentation', bytes, fileName, 'pptx') ??
+        Promise.resolve(false),
+      onDeckReset: () => driveController?.clearBinding('presentation'),
     });
     tableSheetPane = mountTableSheetPane({
       eventBus,
       onInsertTable: (snapshot) => insertTableSnapshotIntoActiveDocument(snapshot),
     });
     setupAppSwitcher();
+    document.getElementById('hop-drive-quick-btn')?.addEventListener('click', () => {
+      void driveController?.openExplorer();
+    });
     mountAppBridges({
       getWasm: () => wasm,
       getInputHandler: () => inputHandler,
@@ -658,6 +762,7 @@ function setupTabManager(): void {
       formatMode?.setFormat('hwp');
       documentState.markClean('tabs-closed');
       desktopBridge.clearActiveTabDocument?.();
+      driveController?.clearBinding('document');
       void homeScreen?.refresh(false);
     },
   });
@@ -732,7 +837,7 @@ function setupAndroidHandlers(container: HTMLElement): void {
       const target = ev.target as HTMLElement | null;
       if (
         target?.closest(
-          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #hop-mobile-pill, #hop-read-aloud-bar, #hop-headings-panel, #hop-tell-me-backdrop, #hop-word-count-backdrop, #status-bar, #hop-doc-tabs, #hop-sheet-workspace, #hop-table-sheet-pane, .hop-ts-pane, #hop-slideshow-overlay, #hop-slide-sorter, #hop-selection-pane, #hop-theme-backdrop, button, input, select',
+          '#menu-bar, #icon-toolbar, #style-bar, #hop-word-ribbon, #hop-mobile-pill, #hop-read-aloud-bar, #hop-headings-panel, #hop-tell-me-backdrop, #hop-word-count-backdrop, #hop-drive-explorer-backdrop, #hop-drive-connect-backdrop, #hop-drive-prompt-backdrop, #hop-drive-quick-btn, #status-bar, #hop-doc-tabs, #hop-sheet-workspace, #hop-table-sheet-pane, .hop-ts-pane, #hop-slideshow-overlay, #hop-slide-sorter, #hop-selection-pane, #hop-theme-backdrop, button, input, select',
         )
       ) {
         return;
@@ -1046,6 +1151,10 @@ async function initializeDocument(
   sourceBytes?: Uint8Array | null,
   explicitFormat?: DocumentFormat,
 ): Promise<void> {
+  const activeDocId = (wasm as Partial<DesktopBridgeApi>).getActiveDocumentMeta?.().docId;
+  if (!activeDocId?.startsWith('remote-')) {
+    driveController?.clearBinding('document');
+  }
   sheetHost?.hide();
   tableSheetPane?.close();
   syncAppSwitcherUi('document');
@@ -1618,6 +1727,13 @@ window.addEventListener('hop-open-presentation-bytes', (event) => {
   const detail = (event as CustomEvent<{ bytes?: Uint8Array; fileName?: string }>).detail;
   if (!detail?.bytes || !detail.fileName || !presentationHost) return;
   void workspaceFiles.openBytes('presentation', detail.bytes, detail.fileName);
+});
+
+eventBus.on(DRIVE_OPEN_EVENT, () => {
+  void driveController?.openExplorer();
+});
+eventBus.on(DRIVE_SAVE_EVENT, () => {
+  void driveController?.openSaveToDrive();
 });
 
 initialize();

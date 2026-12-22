@@ -46,7 +46,7 @@ export interface SlideFilesDeps {
   show: () => void;
   /** re-render after a deck swap while already visible */
   sync: () => void;
-  options: Pick<PresentationHostOptions, 'onInsertSlideIntoDocument' | 'confirmDiscard'>;
+  options: Pick<PresentationHostOptions, 'onInsertSlideIntoDocument' | 'confirmDiscard' | 'onSaveBytes' | 'onDeckReset'>;
 }
 
 export interface SlideFiles {
@@ -67,18 +67,22 @@ export function createSlideFiles(deps: SlideFilesDeps): SlideFiles {
 
   const files: SlideFiles = {
     loadSample(id) {
+      options.onDeckReset?.();
       state.replaceDeck(createSampleDeck(id, lang()));
       sync();
     },
     openBlank() {
+      options.onDeckReset?.();
       state.replaceDeck(createSampleDeck('blank', lang()));
       show();
     },
     openSample(id) {
+      options.onDeckReset?.();
       state.replaceDeck(createSampleDeck(id, lang()));
       show();
     },
     async openFileBytes(bytes, fileName) {
+      options.onDeckReset?.();
       const ext = presentationExtFromName(fileName);
       const isLegacy = ext === 'ppt' || isLegacyPptOleBytes(bytes);
       const imported = isLegacy ? null : await readPptxWithReport(bytes, fileName);
@@ -91,6 +95,7 @@ export function createSlideFiles(deps: SlideFilesDeps): SlideFiles {
     async openDeck(deck, opts = {}) {
       const confirm = opts.confirmDiscard ?? options.confirmDiscard;
       if (state.isDirty() && confirm && !(await confirm())) return false;
+      options.onDeckReset?.();
       if (opts.name) deck.title = opts.name;
       state.replaceDeck(deck, { dirty: opts.markDirty });
       show();
@@ -99,7 +104,12 @@ export function createSlideFiles(deps: SlideFilesDeps): SlideFiles {
     async exportPptx() {
       const deck = state.getDeck();
       const { bytes, report } = await writePptxWithReport(deck);
-      deliverFile(bytes, fileNameWithinLimit(deck.title, 'presentation', 'pptx'), PPTX_MIME);
+      const outName = fileNameWithinLimit(deck.title, 'presentation', 'pptx');
+      if (await options.onSaveBytes?.(bytes, outName)) {
+        state.markClean();
+        return;
+      }
+      deliverFile(bytes, outName, PPTX_MIME);
       state.markClean();
       showToast({ message: buildSkippedImagesNotice(report.skippedImages) ?? t('hop.status.saved') });
     },

@@ -87,6 +87,15 @@ const SEND_INTENT_FILTER = [
   '            </intent-filter>',
 ].join('\n');
 
+const OAUTH_CALLBACK_INTENT_FILTER = [
+  '            <intent-filter>',
+  '                <action android:name="android.intent.action.VIEW" />',
+  '                <category android:name="android.intent.category.DEFAULT" />',
+  '                <category android:name="android.intent.category.BROWSABLE" />',
+  '                <data android:scheme="net.golbin.hop" android:host="oauth" android:pathPrefix="/callback" />',
+  '            </intent-filter>',
+].join('\n');
+
 const MAIN_ACTIVITY_MARKER = '__HOP_ANDROID__';
 
 function patchAndroidManifest(manifestPath) {
@@ -110,6 +119,9 @@ function patchAndroidManifest(manifestPath) {
   }
   if (!xml.includes('android.intent.action.SEND')) {
     additions.push(SEND_INTENT_FILTER);
+  }
+  if (!xml.includes('android:scheme="net.golbin.hop"')) {
+    additions.push(OAUTH_CALLBACK_INTENT_FILTER);
   }
   if (additions.length === 0) return false;
 
@@ -221,6 +233,7 @@ private const val TEXT_ACTION_SELECT_ALL = 4
 class MainActivity : TauriActivity() {
   private val pendingLock = Any()
   private val pendingIntents = mutableListOf<Pair<String, String?>>()
+  private var pendingOAuthCallbackUrl: String? = null
   private val displayNameCache = mutableMapOf<String, String>()
   private val cacheExecutor = Executors.newSingleThreadExecutor()
   @Volatile
@@ -345,6 +358,17 @@ class MainActivity : TauriActivity() {
     val uri = extractIncomingUri(intent) ?: return
     val uriString = uri.toString()
     if (uriString.isBlank()) return
+
+    if (uri.scheme == "net.golbin.hop" && uri.host == "oauth") {
+      synchronized(pendingLock) {
+        if (!notifyWebView || attachedWebView == null) {
+          pendingOAuthCallbackUrl = uriString
+          return
+        }
+      }
+      dispatchOAuthCallbackToWebView(uriString)
+      return
+    }
 
     val fileName = queryDisplayName(uri)
     val openedPath = if (uri.scheme == "file") (uri.path ?: uriString) else uriString
@@ -487,6 +511,16 @@ class MainActivity : TauriActivity() {
       }
     }.toString()
     val script = "window.dispatchEvent(new CustomEvent('hop-android-open-uri', { detail: $detailJson }));"
+    runOnUiThread {
+      attachedWebView?.evaluateJavascript(script, null)
+    }
+  }
+
+  private fun dispatchOAuthCallbackToWebView(url: String) {
+    val detailJson = JSONObject().apply {
+      put("url", url)
+    }.toString()
+    val script = "window.dispatchEvent(new CustomEvent('hop-android-oauth-callback', { detail: $detailJson }));"
     runOnUiThread {
       attachedWebView?.evaluateJavascript(script, null)
     }
@@ -814,6 +848,15 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun takePendingOAuthCallbackUrl(): String {
+      return synchronized(pendingLock) {
+        val url = pendingOAuthCallbackUrl ?: ""
+        pendingOAuthCallbackUrl = null
+        url
+      }
+    }
+
+    @JavascriptInterface
     fun stopSpeaking(): Boolean {
       return stopNativeTts()
     }
@@ -832,6 +875,7 @@ function patchMainActivity(javaRoot) {
     existing.includes('writeClipboard') &&
     existing.includes('showTextActions') &&
     existing.includes('speakText') &&
+    existing.includes('takePendingOAuthCallbackUrl') &&
     existing.includes('endsWith(".docx")') &&
     existing.includes('endsWith(".pptx")')
   ) {

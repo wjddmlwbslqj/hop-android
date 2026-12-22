@@ -31,6 +31,9 @@ export const BACK_OVERLAYS: readonly BackOverlaySpec[] = [
   { key: 'word-count', selector: '#hop-word-count-backdrop', close: '.hop-wc-close' },
   { key: 'theme', selector: '#hop-theme-backdrop' },
   { key: 'tell-me', selector: '#hop-tell-me-backdrop' },
+  { key: 'drive-explorer', selector: '#hop-drive-explorer-backdrop' },
+  { key: 'drive-connect', selector: '#hop-drive-connect-backdrop' },
+  { key: 'drive-prompt', selector: '#hop-drive-prompt-backdrop' },
   { key: 'modal', selector: '.modal-overlay', close: '.dialog-close' },
 ];
 

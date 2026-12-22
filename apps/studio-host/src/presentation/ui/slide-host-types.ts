@@ -39,6 +39,10 @@ export interface PresentationHostOptions {
   isSheetOpen?: () => boolean;
   /** platform print call for "Print / Save as PDF" (desktop webview print, Android print service); default `window.print` */
   print?: WebviewPrinter;
+  /** Saves `.pptx` bytes to a mounted remote drive when bound; returns true if handled. */
+  onSaveBytes?: (bytes: Uint8Array, fileName: string) => Promise<boolean>;
+  /** Notifies the shell when a new/local deck replaces the active one (to clear drive binding). */
+  onDeckReset?: () => void;
 }
 
 export interface OpenDeckOptions {

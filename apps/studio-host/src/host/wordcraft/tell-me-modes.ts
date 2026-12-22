@@ -110,6 +110,8 @@ export const MODE_AGNOSTIC_COMMAND_IDS: ReadonlySet<string> = new Set([
   'file:new-presentation',
   'file:open',
   'file:open-recent',
+  'file:open-drive',
+  'file:save-to-drive',
   'file:new-window',
   'file:about',
   'view:theme-system',

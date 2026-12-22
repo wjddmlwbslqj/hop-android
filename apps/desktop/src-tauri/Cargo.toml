@@ -28,6 +28,11 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 tempfile = "3"
 usvg = "0.45"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+base64 = "0.22"
+roxmltree = "0.21"
+sha2 = "0.10"
+url = "2"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"

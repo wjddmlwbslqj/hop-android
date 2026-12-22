@@ -72,7 +72,14 @@ export const TYPING_SAFE_COMMANDS: ReadonlySet<string> = new Set(['tools:tell-me
  * Overlays that own the keyboard while they are in the DOM: the slideshow, the slide sorter and the Tell Me palette
  * (it runs its own keys; nothing behind it may react, and Ctrl+K must not reopen it from under itself).
  */
-export const SHORTCUT_BLOCKING_OVERLAY_IDS: readonly string[] = ['hop-slideshow-overlay', 'hop-slide-sorter', 'hop-tell-me-backdrop'];
+export const SHORTCUT_BLOCKING_OVERLAY_IDS: readonly string[] = [
+  'hop-slideshow-overlay',
+  'hop-slide-sorter',
+  'hop-tell-me-backdrop',
+  'hop-drive-explorer-backdrop',
+  'hop-drive-connect-backdrop',
+  'hop-drive-prompt-backdrop',
+];
 
 export interface ShortcutPolicyConfig {
   tellMeModes: readonly AppMode[];
