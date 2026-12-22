@@ -37,6 +37,7 @@ export interface SheetRibbonCallbacks {
   onExportXlsx(): void;
   onExportCsv(): void;
   onExportCsvBom(): void;
+  onConvertFormat(): void;
   onInsertTableIntoDoc(): void;
   onSendTableToSlide(): void;
   onSendChartToSlide(): void;
@@ -56,6 +57,8 @@ export interface SheetRibbonSyncState {
   canRedo?: boolean;
   showFormulas?: boolean;
   chartKind?: ChartType;
+  /** Extension the format conversion pill saves to. */
+  conversionTarget?: 'xls' | 'xlsx';
 }
 
 export interface SheetRibbonController {

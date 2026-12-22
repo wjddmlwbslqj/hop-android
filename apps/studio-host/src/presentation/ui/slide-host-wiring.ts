@@ -79,6 +79,8 @@ export function buildRibbonCallbacks(d: SlideWiringDeps): SlideRibbonCallbacks {
     onOpenFile: d.options.onOpenFilePicker,
     onExportPptx: () => { void files.exportPptx(); },
     onExportPng: () => { void files.exportPng(); },
+    onConvertFormat: () => files.convertFormat(),
+    conversionTarget: () => files.conversionTarget(),
     onExitToDocs: d.options.onExitToDocuments,
   };
 }

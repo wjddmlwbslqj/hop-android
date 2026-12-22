@@ -36,6 +36,16 @@ describe('buildClipPayload / readClipFromHtml', () => {
     expect(clip?.cells[0][0]).toEqual({ raw: '', style: { bold: true, borders: { top: { style: 'thin' } } } });
   });
 
+  it('drops non-hex colours and clamps forged font sizes', () => {
+    const forged = { v: 1, origin: { row: 0, col: 0 }, cells: [
+      [{ raw: 'a', style: { color: 'red;x:expression(1)', bg: '#ffee00', fontSizePt: 1e9, borders: { top: { style: 'thin', color: 'url(x)' } } } }],
+      [{ raw: 'b', style: { fontSizePt: -4 } }],
+    ] };
+    const clip = readClipFromHtml(`<table data-hop-sheet-clip="${encodeURIComponent(JSON.stringify(forged))}">`);
+    expect(clip?.cells[0][0].style).toEqual({ bg: '#ffee00', fontSizePt: 409, borders: { top: { style: 'thin' } } });
+    expect(clip?.cells[1][0].style).toEqual({ fontSizePt: 1 });
+  });
+
   it('ignores foreign or broken HTML', () => {
     expect(readClipFromHtml('<table><tr><td>1</td></tr></table>')).toBeNull();
     expect(readClipFromHtml('<table data-hop-sheet-clip="%E0%A4%A">')).toBeNull();

@@ -1,3 +1,4 @@
+import { isLetterKey, isWorkspaceKeyOwned } from '../../command/workspace-key-owners';
 import { getCell, setCellStyle } from '../engine/workbook-model';
 import type { ChartOps } from './sheet-grid-callbacks';
 import type { DataActions } from './sheet-data-actions';
@@ -82,35 +83,45 @@ export function createKeyHandler(
   };
 }
 
-/**
- * Ctrl/Cmd+F (find) and Ctrl/Cmd+H (replace) on the whole workspace, not only the grid: the global
- * shortcut layer leaves them alone in the sheet workspace. IME composition is never intercepted.
- */
-export function bindFindShortcuts(root: HTMLElement, getFind: () => FindBarController | undefined): () => void {
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-    const key = e.key.toLowerCase();
-    if (key !== 'f' && key !== 'h') return;
-    e.preventDefault();
-    getFind()?.open({ replace: key === 'h' });
-  };
-  root.addEventListener('keydown', onKeyDown);
-  return () => root.removeEventListener('keydown', onKeyDown);
+/** Where the workspace shortcuts listen: the window, gated on the sheet workspace being shown. */
+export interface WorkspaceKeyScope {
+  win: Window;
+  isActive: () => boolean;
+}
+
+function workspaceKey(e: KeyboardEvent, scope: WorkspaceKeyScope): boolean {
+  if (!scope.isActive() || e.defaultPrevented || e.isComposing || e.keyCode === 229) return false;
+  return (e.ctrlKey || e.metaKey) && !e.altKey;
+}
+
+function listen(scope: WorkspaceKeyScope, onKeyDown: (e: KeyboardEvent) => void): () => void {
+  scope.win.addEventListener('keydown', onKeyDown);
+  return () => scope.win.removeEventListener('keydown', onKeyDown);
 }
 
 /**
- * Ctrl/Cmd+P prints the sheet (the page itself would print the whole app window otherwise), and
- * Ctrl/Cmd+Shift+P prints the selection. Bound on the workspace like find; IME composition and
- * keys already handled elsewhere are left alone.
+ * Ctrl/Cmd+F (find) and Ctrl/Cmd+H (replace) wherever focus sits while the sheet workspace is shown (also after a
+ * menu click left it on the body): the global shortcut layer leaves them alone in the sheet workspace. Dialogs keep
+ * their own keys; IME composition is never intercepted.
  */
-export function bindPrintShortcut(root: HTMLElement, print: (scope: 'sheet' | 'selection') => void): () => void {
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'p') return;
+export function bindFindShortcuts(scope: WorkspaceKeyScope, getFind: () => FindBarController | undefined): () => void {
+  return listen(scope, (e) => {
+    if (!workspaceKey(e, scope) || e.shiftKey || isWorkspaceKeyOwned(e.target)) return;
+    const replace = isLetterKey(e, 'h');
+    if (!replace && !isLetterKey(e, 'f')) return;
     e.preventDefault();
-    print(e.shiftKey ? 'selection' : 'sheet');
-  };
-  root.addEventListener('keydown', onKeyDown);
-  return () => root.removeEventListener('keydown', onKeyDown);
+    getFind()?.open({ replace });
+  });
+}
+
+/**
+ * Ctrl/Cmd+P prints the sheet and Ctrl/Cmd+Shift+P the selection, wherever focus sits while the sheet workspace is
+ * shown. The browser's own print would print the whole app window, so inside a dialog the key is only swallowed.
+ */
+export function bindPrintShortcut(scope: WorkspaceKeyScope, print: (scope: 'sheet' | 'selection') => void): () => void {
+  return listen(scope, (e) => {
+    if (!workspaceKey(e, scope) || !isLetterKey(e, 'p')) return;
+    e.preventDefault();
+    if (!isWorkspaceKeyOwned(e.target)) print(e.shiftKey ? 'selection' : 'sheet');
+  });
 }

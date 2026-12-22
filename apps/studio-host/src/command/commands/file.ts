@@ -1,6 +1,6 @@
 import { fileCommands as upstreamFileCommands } from '@/upstream/commands';
 import type { CommandDef, CommandServices } from '@/upstream/commands';
-import { detectDocumentFormatFromName } from '../../core/document-files';
+import { detectDocumentFormatFromName, SUPPORTED_FILE_ACCEPT } from '../../core/document-files';
 import { exportWasmToDocx, type DocxExportWasm } from '../../core/docx';
 import { exportWasmToMarkdown } from '../../core/formats/markdown';
 import type { DesktopBridgeApi } from '@/core/tauri-bridge';
@@ -12,6 +12,7 @@ import { newSpreadsheetCommand } from '../../spreadsheet/spreadsheet-commands';
 import { newPresentationCommand } from '../../presentation/presentation-commands';
 import { exportImagesCommand } from '../../host/deckcraft/export-images';
 import { openDriveCommand, saveToDriveCommand } from '../../drive/drive-commands';
+import { convertFormatCommand } from './format-convert';
 import { replaceUpstreamCommands } from '../replace-upstream-commands';
 import { t } from '../../hop-i18n';
 
@@ -114,7 +115,7 @@ function exportHwpxFromWasm(wasm: unknown): Uint8Array {
 
 function suggestedFileNameForFormat(wasm: unknown, targetExt: 'hwp' | 'hwpx' | 'docx' | 'md'): string {
   const raw = (wasm as { fileName?: string } | null | undefined)?.fileName?.trim() || 'document';
-  const base = raw.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+  const base = raw.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
   return `${base}.${targetExt}`;
 }
 
@@ -195,7 +196,7 @@ const desktopCommands = new Map<string, CommandDef>([
         ? document.getElementById('file-input') as HTMLInputElement | null
         : null;
       if (fileInput && typeof fileInput.click === 'function') {
-        fileInput.accept = '.hwp,.hwpx,.docx,.md,.txt,.xlsx,.csv,.tsv,.pptx,.ppt';
+        fileInput.accept = SUPPORTED_FILE_ACCEPT;
         fileInput.click();
         return;
       }
@@ -322,7 +323,7 @@ async function runPrintableDialog(
         if (statusEl) statusEl.textContent = message;
         emitStatus(services, message);
       },
-      print: desktop ? () => desktop.printCurrentWebview() : undefined,
+      print: desktop ? (_jobName, orientation) => desktop.printCurrentWebview(undefined, orientation) : undefined,
     });
     if (statusEl) statusEl.textContent = previousStatus;
   } catch (error) {
@@ -503,6 +504,7 @@ const hopOnlyCommands: CommandDef[] = [
   newSpreadsheetCommand,
   newPresentationCommand,
   exportImagesCommand,
+  convertFormatCommand,
 ];
 
 export const fileCommands: CommandDef[] = [

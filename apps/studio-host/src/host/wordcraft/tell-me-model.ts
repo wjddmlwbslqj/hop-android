@@ -35,6 +35,7 @@ export const TELL_ME_SUGGESTED_IDS: readonly string[] = [
   'view:presentation',
   'file:export-markdown',
   'file:save-as-hwpx',
+  'file:convert-format',
   'edit:find-replace',
 ];
 
@@ -82,6 +83,7 @@ const TELL_ME_SYNONYMS: Record<string, string> = {
   'file:save-as-docx': 'convert export docx 워드 저장 변환',
   'file:save-as-hwp': 'convert export hwp 한글 저장 변환',
   'file:save-as-hwpx': 'hwpx save export hangul 한글 저장 변환',
+  'file:convert-format': 'convert format doc docx hwp hwpx 형식 변환 다른 형식 저장',
   'file:export-pdf': 'pdf export 내보내기',
   'file:export-markdown': 'markdown md export text 마크다운 내보내기 변환',
   'file:export-images': 'png image zip slides export 이미지 내보내기 그림 저장',

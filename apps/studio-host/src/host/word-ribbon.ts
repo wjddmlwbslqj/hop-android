@@ -184,8 +184,14 @@ export function mountWordRibbon(options: WordRibbonOptions): WordRibbonControlle
   convertHwpBtn.dataset.cmd = 'file:save-as-hwp';
   convertHwpBtn.textContent = t('hop.wordRibbon.saveAsHwp');
   bindRibbonTap(convertHwpBtn, () => dispatcher.dispatch('file:save-as-hwp', { anchorEl: convertHwpBtn }));
-  commandButtons.push(saveDocxBtn, convertHwpBtn);
-  quickActions.append(tellMeBtn, saveDocxBtn, convertHwpBtn);
+  const convertFormatBtn = doc.createElement('button');
+  convertFormatBtn.type = 'button';
+  convertFormatBtn.className = 'hop-wr-pill';
+  convertFormatBtn.dataset.cmd = 'file:convert-format';
+  convertFormatBtn.textContent = t('hop.formatConvert.command');
+  bindRibbonTap(convertFormatBtn, () => dispatcher.dispatch('file:convert-format', { anchorEl: convertFormatBtn }));
+  commandButtons.push(saveDocxBtn, convertHwpBtn, convertFormatBtn);
+  quickActions.append(tellMeBtn, saveDocxBtn, convertHwpBtn, convertFormatBtn);
   tabStrip.append(tabList, quickActions);
 
   const body = doc.createElement('div');

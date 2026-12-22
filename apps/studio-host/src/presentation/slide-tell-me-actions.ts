@@ -67,6 +67,7 @@ export const SLIDE_ACTION_ROWS: Readonly<Partial<Record<SlideCommandId, SlideAct
     keywords: '발표 현재 슬라이드부터 여기서부터 시작 present current from here slideshow start',
   },
   'slide:export-pptx': { category: 'file', keywords: 'PPTX 저장 내보내기 파워포인트 save export powerpoint ppt' },
+  'slide:convert-format': { category: 'file', keywords: '형식 변환 다른 형식으로 저장 PPT PPTX 파워포인트 97 convert format save as legacy' },
   'slide:export-png': { category: 'file', keywords: 'PNG 이미지 그림 저장 현재 슬라이드 내보내기 image picture save export current' },
   'slide:stats': { category: 'tools', keywords: '통계 슬라이드 수 글자 수 발표 시간 stats statistics count words talk time duration' },
   'slide:read-aloud': { category: 'tools', keywords: '소리 내어 읽기 소리내어 낭독 음성 읽어주기 read aloud tts speech voice speak' },

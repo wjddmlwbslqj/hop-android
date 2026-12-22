@@ -102,6 +102,7 @@ export function createSlideCommandRunner(d: SlideCommandDeps): (id: SlideHostCom
     'present.start': run(() => d.present(false)),
     'present.current': run(() => d.present(true)),
     'export.pptx': run(() => { void files.exportPptx(); }),
+    'export.convertFormat': run(() => files.convertFormat()),
     'export.png': run(() => { void files.exportPng(); }),
     'export.print': () => { if (!d.print) return false; void d.print.open(); return true; },
     'view.outline': () => { if (!d.tools) return false; d.tools.toggleOutline(); return true; },

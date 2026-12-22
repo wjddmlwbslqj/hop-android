@@ -14,6 +14,7 @@ export const SHEET_COMMAND_IDS = [
   'sheet:send-table-to-doc',
   'sheet:save-xlsx',
   'sheet:save-csv',
+  'sheet:convert-format',
   'sheet:undo',
   'sheet:redo',
   'sheet:sort-asc',

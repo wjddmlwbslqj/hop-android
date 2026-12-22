@@ -1,3 +1,4 @@
+import type { PrintOrientation } from '../../ui/print-job';
 import type { ChartSpec } from '../../charts/chart-spec';
 import type { WorkspaceTransferHub } from '../../host/workspace-transfer';
 import type { RangeCoord } from '../engine/cell-ref';
@@ -29,7 +30,7 @@ export interface SheetHostOptions {
    * Opens the system print dialog for the print container the host just built (desktop: the webview
    * print command, Android: the native print service). Receives the job name. Default: `window.print()`.
    */
-  print?: (jobName: string) => void | Promise<void>;
+  print?: (jobName: string, orientation: PrintOrientation) => void | Promise<void>;
   /** Saves `.xlsx` / `.csv` bytes to a mounted remote drive when bound; returns true if handled. */
   onSaveBytes?: (bytes: Uint8Array, fileName: string, format: 'xlsx' | 'csv') => Promise<boolean>;
   /** Notifies the shell when a new/local workbook replaces the active one (to clear drive binding). */

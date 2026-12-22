@@ -8,6 +8,7 @@
  *  - both reach the deck only through `edit.applyDeckThroughHistory` = ONE undo step per outline batch / replace.
  */
 import { showToast } from '@/upstream/ui';
+import { isLetterKey, isWorkspaceKeyOwned } from '../../command/workspace-key-owners';
 import { findSlideById } from '../model/slide-edit-ops';
 import type { PresentationDeck } from '../model/slide-model';
 import type { SlideEdit } from './slide-host-edit';
@@ -43,9 +44,6 @@ export interface SlideTools {
   ribbon: Pick<SlideRibbonCallbacks, 'onToggleOutline' | 'onFind' | 'onReplace'>;
   destroy(): void;
 }
-
-/** Dialogs and the c1 side sheet own their keys (Ctrl+F inside them is theirs). */
-const KEY_OWNERS = '.hop-ts-pane, .hop-sl-modal-backdrop, [role="dialog"], [aria-modal="true"], #hop-slide-presenter';
 
 export function createSlideTools(deps: SlideToolsDeps): SlideTools {
   const { state } = deps;
@@ -94,11 +92,9 @@ export function createSlideTools(deps: SlideToolsDeps): SlideTools {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (!deps.isActive() || isComposingKeyEvent(e)) return;
-    const target = e.target as Element | null;
-    if (target?.closest?.(KEY_OWNERS)) return;
+    if (isWorkspaceKeyOwned(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
-    // `code` as well: on a Korean layout `key` is a jamo, not "f"
-    const isKey = (letter: string) => e.key.toLowerCase() === letter || e.code === `Key${letter.toUpperCase()}`;
+    const isKey = (letter: string) => isLetterKey(e, letter);
     if (mod && !e.altKey && !e.shiftKey && isKey('f')) {
       e.preventDefault();
       openFind({ replace: false });

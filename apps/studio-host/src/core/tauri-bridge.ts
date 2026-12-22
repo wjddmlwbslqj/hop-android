@@ -10,7 +10,7 @@ import {
   printWebViewOnAndroid,
   resolveAndroidDisplayName,
 } from './android-bridge';
-import { detectDocumentFormatFromName, type DocumentFormat } from './document-files';
+import { detectDocumentFormatFromName, isLegacyWordDocName, type DocumentFormat } from './document-files';
 import {
   createBlankDocxDocument,
   exportWasmToDocx,
@@ -19,7 +19,11 @@ import {
   type DocxWasmTarget,
 } from './docx';
 import { loadDocumentForOpen } from './document-open';
+import { isDocBytes } from './doc';
+import { showConversionNotices } from '../ui/conversion-notices';
+import type { PrintOrientation } from '../ui/print-job';
 import { isSpreadsheetFileName, isXlsxZipBytes } from '../spreadsheet/io/spreadsheet-files';
+import { isXlsOle2Bytes } from '../spreadsheet/io/xls-legacy-read';
 import {
   isLegacyPptOleBytes,
   isPptxZipBytes,
@@ -119,7 +123,7 @@ export interface DesktopBridgeApi {
   saveDocumentAsFormatFromCommand(format: 'hwp' | 'hwpx' | 'docx'): Promise<DesktopSaveResult | null>;
   exportPdfFromCommand(): Promise<string | null>;
   /** `jobName` names the Android print job (sheets pass their workbook title); defaults to the open document. */
-  printCurrentWebview(jobName?: string): Promise<void>;
+  printCurrentWebview(jobName?: string, orientation?: PrintOrientation): Promise<void>;
   destroyCurrentWindow(): Promise<void>;
   cancelAppQuit(): Promise<void>;
   revealInFolder(): Promise<void>;
@@ -172,7 +176,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
           ? { multiple: false }
           : {
               multiple: false,
-              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx', 'xlsx', 'csv', 'tsv', 'pptx', 'ppt'] }],
+              filters: [{ name: t('hop.save.filterAllSupported'), extensions: ['hwp', 'hwpx', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'tsv', 'pptx', 'ppt'] }],
             },
       );
       if (!selected || Array.isArray(selected)) return null;
@@ -210,6 +214,10 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
         const fileName = options?.fileName?.trim() || this.extractFileNameFromUri(normalizedPath);
         window.dispatchEvent(new CustomEvent('hop-open-spreadsheet-bytes', { detail: { bytes, fileName } }));
         return null;
+      }
+      if (isLegacyWordDocName(normalizedPath)) {
+        const { bytes } = await this.readFileForOpen(normalizedPath);
+        return await this.openLegacyWordDoc(bytes, this.extractFileNameFromUri(normalizedPath));
       }
       if (isPresentationFileName(normalizedPath)) {
         const { bytes } = await this.readFileForOpen(normalizedPath);
@@ -282,6 +290,27 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
 
   async createNewDocxDocumentAsync(): Promise<DesktopLoadPayload | null> {
     return this.withDocumentOperation(() => this.createDocxDocument());
+  }
+
+  // A .doc is converted to DOCX on open. It gets a native session with no source path so a plain save
+  // asks for a .docx path instead of writing DOCX bytes over the original .doc file.
+  private async openLegacyWordDoc(bytes: Uint8Array, fileName: string): Promise<DesktopLoadPayload | null> {
+    const result = await this.invoke<NativeOpenResult>('create_document');
+    const previousDocId = this.docId;
+    try {
+      const info = await loadDocumentForOpen(this, bytes, fileName, showConversionNotices);
+      if (!info) {
+        await this.closeNativeDocument(result.docId);
+        return null;
+      }
+      // Keep the .doc name so file:convert-format offers DOCX; a plain save still asks for a .docx path.
+      this.applyNativeOpenResult({ ...result, fileName, format: 'docx' }, 'docx');
+      await this.closeReplacedDocument(previousDocId, result.docId);
+      return { docInfo: info, message: t('ui.sbMessage.filePages', { p1: fileName, p2: info.pageCount }) };
+    } catch (error) {
+      await this.closeNativeDocument(result.docId);
+      throw error;
+    }
   }
 
   private async createDocxDocument(): Promise<DesktopLoadPayload | null> {
@@ -468,9 +497,9 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     }
   }
 
-  async printCurrentWebview(jobName?: string): Promise<void> {
+  async printCurrentWebview(jobName?: string, orientation?: PrintOrientation): Promise<void> {
     if (this.isAndroidPlatform()) {
-      if (!printWebViewOnAndroid(jobName || this.fileName || t('hop.window.untitled'))) {
+      if (!printWebViewOnAndroid(jobName || this.fileName || t('hop.window.untitled'), orientation?.landscape ?? false)) {
         window.print();
       }
       return;
@@ -577,7 +606,8 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
     return this.withDocumentOperation(async () => {
       if (!(await this.confirmReadyForDocumentReplacement())) return null;
       const previousDocId = this.docId;
-      const info = await loadDocumentForOpen(this, bytes, fileName);
+      const legacyDoc = isDocBytes(bytes);
+      const info = await loadDocumentForOpen(this, bytes, fileName, showConversionNotices);
       if (!info) return null;
       this.docId = `remote-${Date.now()}`;
       this.sourcePath = null;
@@ -585,6 +615,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
         (await isDocxBytes(bytes)) || detectDocumentFormatFromName(fileName) === 'docx'
           ? 'docx'
           : this.normalizedSourceFormat(super.getSourceFormat());
+      if (legacyDoc) this.sourceFormat = 'docx';
       this.revision = 0;
       this.dirty = false;
       this.requiresPasswordForSave = false;
@@ -1035,7 +1066,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       }
     })();
     const lastSegment = decoded.split(/[/:]/).filter(Boolean).pop() || '';
-    if (/\.(hwp|hwpx|docx|xlsx|csv|tsv|pptx|ppt)$/i.test(lastSegment)) {
+    if (/\.(hwp|hwpx|docx|doc|xlsx|xls|csv|tsv|pptx|ppt)$/i.test(lastSegment)) {
       return lastSegment;
     }
     return 'document.hwp';
@@ -1053,7 +1084,7 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       uri,
       fileName,
     );
-    if (isSpreadsheetFileName(fileName) || (await isXlsxZipBytes(bytes))) {
+    if (isSpreadsheetFileName(fileName) || (await isXlsxZipBytes(bytes)) || isXlsOle2Bytes(bytes)) {
       window.dispatchEvent(new CustomEvent('hop-open-spreadsheet-bytes', { detail: { bytes, fileName } }));
       return null;
     }
@@ -1067,16 +1098,18 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
       this.sourcePath = null;
       this.dirty = false;
     }
-    const info = await loadDocumentForOpen(this, bytes, fileName);
+    const legacyDoc = isDocBytes(bytes);
+    const info = await loadDocumentForOpen(this, bytes, fileName, showConversionNotices);
     if (!info) {
       return null;
     }
     this.docId = `android-${Date.now()}`;
-    this.sourcePath = uri;
+    this.sourcePath = legacyDoc ? null : uri;
     this.sourceFormat =
       (await isDocxBytes(bytes)) || detectDocumentFormatFromName(fileName) === 'docx'
         ? 'docx'
         : this.normalizedSourceFormat(super.getSourceFormat());
+    if (legacyDoc) this.sourceFormat = 'docx';
     this.revision = 0;
     this.dirty = false;
     this.fileName = fileName;
@@ -1224,22 +1257,22 @@ export class TauriBridge extends WasmBridge implements DesktopBridgeApi {
   }
 
   private suggestedHwpName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
     return `${name}.hwp`;
   }
 
   private suggestedHwpxName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
     return `${name}.hwpx`;
   }
 
   private suggestedDocxName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
     return `${name}.docx`;
   }
 
   private suggestedPdfName(): string {
-    const name = this.fileName.replace(/\.(hwp|hwpx|docx|md|markdown|txt)$/i, '') || 'document';
+    const name = this.fileName.replace(/\.(hwp|hwpx|docx|doc|md|markdown|txt)$/i, '') || 'document';
     return `${name}.pdf`;
   }
 

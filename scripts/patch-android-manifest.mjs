@@ -17,14 +17,23 @@ const PPTX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const PPT_MIME_TYPE =
   'application/vnd.ms-powerpoint';
+const DOC_MIME_TYPE = 'application/msword';
+const XLS_MIME_TYPE = 'application/vnd.ms-excel';
 
 const HWP_MIME_TYPES = [
   'application/x-hwp',
   'application/haansofthwp',
   'application/vnd.hancom.hwp',
   'application/vnd.hancom.hwpx',
+  'application/hwp+zip',
+  'application/x-hwpx',
+  'application/hwpx',
+  'application/haansofthwpx',
+  'application/vnd.hancom.hwpml.document',
   DOCX_MIME_TYPE,
+  DOC_MIME_TYPE,
   XLSX_MIME_TYPE,
+  XLS_MIME_TYPE,
   PPTX_MIME_TYPE,
   PPT_MIME_TYPE,
   'text/csv',
@@ -32,106 +41,101 @@ const HWP_MIME_TYPES = [
   'application/octet-stream',
 ];
 
-const VIEW_INTENT_FILTER = [
-  '            <intent-filter>',
-  '                <action android:name="android.intent.action.VIEW" />',
-  '                <category android:name="android.intent.category.DEFAULT" />',
-  '                <category android:name="android.intent.category.BROWSABLE" />',
-  '                <data android:scheme="content" />',
-  '                <data android:scheme="file" />',
-  ...HWP_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
-  '            </intent-filter>',
-].join('\n');
+const HOP_FILTERS_START = '<!-- HOP_ANDROID_FILTERS_START -->';
+const HOP_FILTERS_END = '<!-- HOP_ANDROID_FILTERS_END -->';
+const FILTER_INDENT = '            ';
+const DATA_INDENT = '                ';
 
-const DOCX_VIEW_INTENT_FILTER = [
-  '            <intent-filter>',
-  '                <action android:name="android.intent.action.VIEW" />',
-  '                <category android:name="android.intent.category.DEFAULT" />',
-  '                <category android:name="android.intent.category.BROWSABLE" />',
-  '                <data android:scheme="content" />',
-  '                <data android:scheme="file" />',
-  `                <data android:mimeType="${DOCX_MIME_TYPE}" />`,
-  '            </intent-filter>',
-].join('\n');
+const HANGUL_EXTENSIONS = ['hwpx', 'HWPX', 'hwp', 'HWP'];
+const MAX_DOTS_IN_FILE_NAME = 4;
 
-const SPREADSHEET_VIEW_INTENT_FILTER = [
-  '            <intent-filter>',
-  '                <action android:name="android.intent.action.VIEW" />',
-  '                <category android:name="android.intent.category.DEFAULT" />',
-  '                <category android:name="android.intent.category.BROWSABLE" />',
-  '                <data android:scheme="content" />',
-  '                <data android:scheme="file" />',
-  `                <data android:mimeType="${XLSX_MIME_TYPE}" />`,
-  '                <data android:mimeType="text/csv" />',
-  '                <data android:mimeType="text/tab-separated-values" />',
-  '            </intent-filter>',
-].join('\n');
+function hangulPathPatterns() {
+  const patterns = [];
+  for (const extension of HANGUL_EXTENSIONS) {
+    for (let dots = 1; dots <= MAX_DOTS_IN_FILE_NAME; dots += 1) {
+      patterns.push(`${'.*\\\\.'.repeat(dots - 1)}.*\\\\.${extension}`);
+    }
+  }
+  return patterns;
+}
 
-const PRESENTATION_VIEW_INTENT_FILTER = [
-  '            <intent-filter>',
-  '                <action android:name="android.intent.action.VIEW" />',
-  '                <category android:name="android.intent.category.DEFAULT" />',
-  '                <category android:name="android.intent.category.BROWSABLE" />',
-  '                <data android:scheme="content" />',
-  '                <data android:scheme="file" />',
-  `                <data android:mimeType="${PPTX_MIME_TYPE}" />`,
-  `                <data android:mimeType="${PPT_MIME_TYPE}" />`,
-  '            </intent-filter>',
-].join('\n');
+function intentFilter(lines) {
+  return [`${FILTER_INDENT}<intent-filter>`, ...lines.map((line) => `${DATA_INDENT}${line}`), `${FILTER_INDENT}</intent-filter>`];
+}
 
-const SEND_INTENT_FILTER = [
-  '            <intent-filter>',
-  '                <action android:name="android.intent.action.SEND" />',
-  '                <category android:name="android.intent.category.DEFAULT" />',
-  ...HWP_MIME_TYPES.map((mime) => `                <data android:mimeType="${mime}" />`),
-  '            </intent-filter>',
-].join('\n');
+const VIEW_HEADER = [
+  '<action android:name="android.intent.action.VIEW" />',
+  '<category android:name="android.intent.category.DEFAULT" />',
+  '<category android:name="android.intent.category.BROWSABLE" />',
+];
+const CONTENT_AND_FILE_SCHEMES = ['<data android:scheme="content" />', '<data android:scheme="file" />'];
+const mimeData = (mime) => `<data android:mimeType="${mime}" />`;
 
-const OAUTH_CALLBACK_INTENT_FILTER = [
-  '            <intent-filter>',
-  '                <action android:name="android.intent.action.VIEW" />',
-  '                <category android:name="android.intent.category.DEFAULT" />',
-  '                <category android:name="android.intent.category.BROWSABLE" />',
-  '                <data android:scheme="net.golbin.hop" android:host="oauth" android:pathPrefix="/callback" />',
-  '            </intent-filter>',
+function hangulExtensionViewFilter(mimeType) {
+  return intentFilter([
+    ...VIEW_HEADER,
+    ...CONTENT_AND_FILE_SCHEMES,
+    '<data android:host="*" />',
+    ...(mimeType ? [mimeData(mimeType)] : []),
+    ...hangulPathPatterns().map((pattern) => `<data android:pathPattern="${pattern}" />`),
+  ]);
+}
+
+const HOP_INTENT_FILTERS_BLOCK = [
+  `${FILTER_INDENT}${HOP_FILTERS_START}`,
+  ...intentFilter([...VIEW_HEADER, ...CONTENT_AND_FILE_SCHEMES, ...HWP_MIME_TYPES.map(mimeData)]),
+  ...intentFilter([
+    '<action android:name="android.intent.action.SEND" />',
+    '<category android:name="android.intent.category.DEFAULT" />',
+    ...HWP_MIME_TYPES.map(mimeData),
+  ]),
+  ...intentFilter([
+    ...VIEW_HEADER,
+    '<data android:scheme="net.golbin.hop" android:host="oauth" android:pathPrefix="/callback" />',
+  ]),
+  ...hangulExtensionViewFilter('*/*'),
+  ...hangulExtensionViewFilter(null),
+  `${FILTER_INDENT}${HOP_FILTERS_END}`,
 ].join('\n');
 
 const MAIN_ACTIVITY_MARKER = '__HOP_ANDROID__';
+
+const INTENT_FILTER_PATTERN = /[ \t]*<intent-filter[^>]*>[\s\S]*?<\/intent-filter>[ \t]*\r?\n?/g;
+const HOP_HANDLED_MIME_TYPES = new Set(HWP_MIME_TYPES);
+
+function isUnmarkedHopFilter(filter) {
+  if (filter.includes('android:scheme="net.golbin.hop"')) return true;
+  const handlesFiles = filter.includes('android.intent.action.VIEW') || filter.includes('android.intent.action.SEND');
+  const mimeTypes = [...filter.matchAll(/android:mimeType="([^"]+)"/g)].map((match) => match[1]);
+  return handlesFiles && mimeTypes.some((mime) => HOP_HANDLED_MIME_TYPES.has(mime));
+}
+
+function replaceMarkedBlock(xml) {
+  const start = xml.indexOf(HOP_FILTERS_START);
+  const end = xml.indexOf(HOP_FILTERS_END, start);
+  if (start === -1 || end === -1) return null;
+  const lineStart = xml.lastIndexOf('\n', start) + 1;
+  return `${xml.slice(0, lineStart)}${HOP_INTENT_FILTERS_BLOCK}${xml.slice(end + HOP_FILTERS_END.length)}`;
+}
+
+function insertBlockReplacingUnmarkedFilters(xml, manifestPath) {
+  const withoutLegacy = xml.replace(INTENT_FILTER_PATTERN, (filter) => (isUnmarkedHopFilter(filter) ? '' : filter));
+  const closingActivity = withoutLegacy.indexOf('</activity>');
+  if (closingActivity === -1) {
+    throw new Error(`Closing </activity> tag not found in ${manifestPath}`);
+  }
+  const beforeClosing = withoutLegacy.slice(0, closingActivity).replace(/\s*$/, '');
+  return `${beforeClosing}\n${HOP_INTENT_FILTERS_BLOCK}\n        ${withoutLegacy.slice(closingActivity)}`;
+}
 
 function patchAndroidManifest(manifestPath) {
   if (!existsSync(manifestPath)) {
     throw new Error(`AndroidManifest.xml not found at ${manifestPath}`);
   }
-  let xml = readFileSync(manifestPath, 'utf8');
-  const additions = [];
-  if (!xml.includes('android.intent.action.VIEW') || !xml.includes('application/x-hwp')) {
-    additions.push(VIEW_INTENT_FILTER);
-  } else {
-    if (!xml.includes(DOCX_MIME_TYPE)) {
-      additions.push(DOCX_VIEW_INTENT_FILTER);
-    }
-    if (!xml.includes(XLSX_MIME_TYPE)) {
-      additions.push(SPREADSHEET_VIEW_INTENT_FILTER);
-    }
-    if (!xml.includes(PPTX_MIME_TYPE)) {
-      additions.push(PRESENTATION_VIEW_INTENT_FILTER);
-    }
-  }
-  if (!xml.includes('android.intent.action.SEND')) {
-    additions.push(SEND_INTENT_FILTER);
-  }
-  if (!xml.includes('android:scheme="net.golbin.hop"')) {
-    additions.push(OAUTH_CALLBACK_INTENT_FILTER);
-  }
-  if (additions.length === 0) return false;
-
-  const closingActivity = '</activity>';
-  const idx = xml.indexOf(closingActivity);
-  if (idx === -1) {
-    throw new Error(`Closing </activity> tag not found in ${manifestPath}`);
-  }
-  xml = `${xml.slice(0, idx)}${additions.join('\n')}\n        ${xml.slice(idx)}`;
-  writeFileSync(manifestPath, xml, 'utf8');
+  const xml = readFileSync(manifestPath, 'utf8');
+  const patched = replaceMarkedBlock(xml) ?? insertBlockReplacingUnmarkedFilters(xml, manifestPath);
+  if (patched === xml) return false;
+  writeFileSync(manifestPath, patched, 'utf8');
   return true;
 }
 
@@ -427,10 +431,12 @@ class MainActivity : TauriActivity() {
     val cleanName = rawName.substringBefore('?').substringBefore('#').lowercase()
     val ext = when {
       cleanName.endsWith(".docx") -> "docx"
+      cleanName.endsWith(".doc") -> "doc"
       cleanName.endsWith(".hwpx") -> "hwpx"
       cleanName.endsWith(".pptx") -> "pptx"
       cleanName.endsWith(".ppt") -> "ppt"
       cleanName.endsWith(".xlsx") -> "xlsx"
+      cleanName.endsWith(".xls") -> "xls"
       cleanName.endsWith(".csv") -> "csv"
       cleanName.endsWith(".tsv") -> "tsv"
       else -> "hwp"
@@ -746,6 +752,16 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    private val sharedFilesKept = 7
+
+    private fun pruneSharedFiles(shareDir: File) {
+      shareDir.listFiles()
+        ?.filter { it.isFile }
+        ?.sortedByDescending { it.lastModified() }
+        ?.drop(sharedFilesKept)
+        ?.forEach { it.delete() }
+    }
+
     @JavascriptInterface
     fun shareBase64File(
       base64Data: String,
@@ -756,6 +772,7 @@ class MainActivity : TauriActivity() {
       return try {
         val safeName = File(fileName).name.ifBlank { "document" }
         val shareDir = File(cacheDir, "shared").apply { mkdirs() }
+        pruneSharedFiles(shareDir)
         val targetFile = File(shareDir, safeName)
         targetFile.writeBytes(Base64.decode(base64Data, Base64.DEFAULT))
         val contentUri = FileProvider.getUriForFile(
@@ -832,12 +849,29 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun printWebView(jobName: String): Boolean {
+      return printWebViewWithOrientation(jobName, false)
+    }
+
+    @JavascriptInterface
+    fun printWebViewWithOrientation(jobName: String, landscape: Boolean): Boolean {
       val webView = attachedWebView ?: return false
       val safeJobName = jobName.trim().ifEmpty { "HOP" }
+      val mediaSize = if (landscape) {
+        PrintAttributes.MediaSize.ISO_A4.asLandscape()
+      } else {
+        PrintAttributes.MediaSize.ISO_A4
+      }
       runOnUiThread {
         val printManager = getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return@runOnUiThread
         val adapter = webView.createPrintDocumentAdapter(safeJobName)
-        printManager.print(safeJobName, adapter, PrintAttributes.Builder().build())
+        printManager.print(
+          safeJobName,
+          adapter,
+          PrintAttributes.Builder()
+            .setMediaSize(mediaSize)
+            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+            .build()
+        )
       }
       return true
     }
@@ -877,7 +911,12 @@ function patchMainActivity(javaRoot) {
     existing.includes('speakText') &&
     existing.includes('takePendingOAuthCallbackUrl') &&
     existing.includes('endsWith(".docx")') &&
-    existing.includes('endsWith(".pptx")')
+    existing.includes('endsWith(".pptx")') &&
+    existing.includes('endsWith(".doc")') &&
+    existing.includes('endsWith(".xls")') &&
+    existing.includes('ISO_A4') &&
+    existing.includes('NO_MARGINS') &&
+    existing.includes('printWebViewWithOrientation')
   ) {
     return false;
   }

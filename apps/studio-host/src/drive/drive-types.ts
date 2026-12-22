@@ -126,9 +126,9 @@ export function classifyDriveFile(entry: Pick<DriveEntry, 'name' | 'isFolder' | 
   if (ext === 'xlsx') return 'spreadsheet';
   if (ext === 'pptx') return 'presentation';
   const name = entry.name.trim();
-  if (isSupportedDocumentPath(name) || isMarkdownOrTextFileName(name)) return 'document';
   if (isSpreadsheetFileName(name)) return 'spreadsheet';
   if (isPresentationFileName(name)) return 'presentation';
+  if (isSupportedDocumentPath(name) || isMarkdownOrTextFileName(name)) return 'document';
   return 'unsupported';
 }
 
@@ -161,7 +161,7 @@ export function formatModifiedDate(iso?: string | null, locale: string = 'ko'): 
 export function ensureFormatExtension(fileName: string, ext: string): string {
   const cleanExt = ext.replace(/^\./, '').toLowerCase();
   const base = fileName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'document';
-  const stripped = base.replace(/\.(hwp|hwpx|docx|xlsx|csv|tsv|pptx|ppt|md|txt)$/i, '') || 'document';
+  const stripped = base.replace(/\.(hwp|hwpx|docx|doc|xlsx|xls|csv|tsv|pptx|ppt|md|txt)$/i, '') || 'document';
   return `${stripped}.${cleanExt}`;
 }
 

@@ -57,6 +57,7 @@ export const SLIDE_COMMANDS = [
   { id: 'slide:start-show', host: 'present.start', labelKey: 'hop.slideCommandLabels.presentStart' },
   { id: 'slide:start-current', host: 'present.current', labelKey: 'hop.slideCommandLabels.presentCurrent' },
   { id: 'slide:export-pptx', host: 'export.pptx', labelKey: 'hop.slideCommandLabels.exportPptx' },
+  { id: 'slide:convert-format', host: 'export.convertFormat', labelKey: 'hop.pptLegacy.cmdConvert' },
   { id: 'slide:export-png', host: 'export.png', labelKey: 'hop.slideCommandLabels.exportPng' },
   { id: 'slide:stats', host: 'view.stats', labelKey: 'hop.slideStats.cmdOpen' },
   { id: 'slide:read-aloud', host: 'speech.read', labelKey: 'hop.slideSpeech.cmdRead' },

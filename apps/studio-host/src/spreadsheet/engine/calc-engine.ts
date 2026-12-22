@@ -38,10 +38,21 @@ function usedEndOf(sheet: Worksheet): UsedEnd | null {
   return endRow < 0 ? null : { endRow, endCol };
 }
 
+const AST_CACHE_LIMIT = 4096;
+const astCache = new Map<string, AstNode>();
+
+function parsedFormula(raw: string): AstNode {
+  const cached = astCache.get(raw);
+  if (cached) return cached;
+  const ast = parseFormulaAst(raw);
+  if (astCache.size >= AST_CACHE_LIMIT) astCache.delete(astCache.keys().next().value as string);
+  astCache.set(raw, ast);
+  return ast;
+}
+
 export function recalculateWorkbook(wb: Workbook): void {
   const cache = new Map<string, CellValue>();
   const visiting = new Set<string>();
-  const astCache = new Map<string, AstNode>();
   /** Materialized ranges of this pass: `=SUMIF($A:$A, ...)` repeated in a column reads the column once. */
   const matrixCache = new Map<string, CellValue[][]>();
   const usedCache = new Map<number, UsedEnd | null>();
@@ -90,11 +101,7 @@ export function recalculateWorkbook(wb: Workbook): void {
     if (visiting.has(fullKey)) return err('#CIRC!');
 
     visiting.add(fullKey);
-    let ast = astCache.get(cell.raw);
-    if (!ast) {
-      ast = parseFormulaAst(cell.raw);
-      astCache.set(cell.raw, ast);
-    }
+    const ast = parsedFormula(cell.raw);
 
     const referenceOf = (node: AstNode) => resolveReferenceNode(node, sheetIdx, findSheetIndex);
     const matrixOf = (node: AstNode): CellValue[][] | null => {

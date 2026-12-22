@@ -49,6 +49,7 @@ export const SHEET_ACTION_ROWS: Readonly<Partial<Record<SheetCommandId, SheetAct
     keywords: '표 보내기 문서 삽입 한글 워드 table send insert document word hangul',
   },
   'sheet:save-xlsx': { labelKey: 'hop.sheet.exportXlsx', category: 'file', keywords: '저장 내보내기 엑셀 통합 문서 xlsx save export excel workbook' },
+  'sheet:convert-format': { labelKey: 'hop.xlsLegacy.tellMeConvert', category: 'file', keywords: '형식 변환 다른 형식으로 저장 xls xlsx 97 convert format save as legacy' },
   'sheet:save-csv': { labelKey: 'hop.tellMeModes.sheetSaveCsv', category: 'file', keywords: '저장 내보내기 쉼표 csv save export comma separated text' },
   'sheet:undo': { labelKey: 'hop.tellMeModes.sheetUndo', category: 'edit', shortcut: 'Ctrl+Z', keywords: '실행 취소 되돌리기 undo revert' },
   'sheet:redo': { labelKey: 'hop.tellMeModes.sheetRedo', category: 'edit', shortcut: 'Ctrl+Y', keywords: '다시 실행 redo repeat' },

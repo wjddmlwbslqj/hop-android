@@ -21,7 +21,7 @@ export interface XlsxWriteResult {
   report: XlsxWriteReport;
 }
 
-function sanitizeExcelSheetName(raw: string, fallbackIndex: number, usedLower: Set<string>): string {
+export function sanitizeExcelSheetName(raw: string, fallbackIndex: number, usedLower: Set<string>): string {
   const stripped = raw
     .replace(/[\[\]:*?\/\\]/g, ' ')
     .replace(/^'+|'+$/g, '')

@@ -1,5 +1,6 @@
 import { recalculateWorkbook } from '../engine/calc-engine';
 import { getCell } from '../engine/workbook-model';
+import { sheetConversionTarget } from './sheet-format-convert';
 import type { SheetHostContext } from './sheet-host-context';
 import type { SheetChangeKind } from './sheet-host-types';
 import type { SheetGrid } from './sheet-grid';
@@ -42,6 +43,7 @@ export function installSync(ctx: SheetHostContext): void {
       canRedo: ctx.history.canRedo(),
       showFormulas: state.showFormulas,
       chartKind: state.chartKind,
+      conversionTarget: sheetConversionTarget(ctx.state.workbook.title),
     });
     const kind: SheetChangeKind = state.pendingChange ?? (state.version !== lastVersion ? 'edit' : 'selection');
     state.pendingChange = null;
