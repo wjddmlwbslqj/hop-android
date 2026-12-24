@@ -1,12 +1,15 @@
 pub mod commands;
 pub(crate) mod google_drive;
+pub(crate) mod http_client;
 pub(crate) mod oauth;
 pub(crate) mod onedrive;
 pub(crate) mod store;
 pub(crate) mod webdav;
 
+pub use http_client::build_http_agent;
+
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MAX_DRIVE_FILE_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_DRIVE_METADATA_BYTES: usize = 8 * 1024 * 1024;
@@ -150,22 +153,14 @@ pub struct DriveOAuthStartResponse {
 pub enum DriveOAuthPollResponse {
     #[serde(rename = "pending")]
     Pending,
+    #[serde(rename = "codeReceived", rename_all = "camelCase")]
+    CodeReceived { callback_url: String },
     #[serde(rename = "completed")]
     Completed { mount: DriveMountSummary },
     #[serde(rename = "failed")]
     Failed { message: String },
     #[serde(rename = "cancelled")]
     Cancelled,
-}
-
-pub fn build_http_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(HTTP_TIMEOUT_SECS)))
-        .http_status_as_error(false)
-        .allow_non_standard_methods(true)
-        .user_agent(USER_AGENT)
-        .build()
-        .into()
 }
 
 pub fn read_response_bytes(
@@ -323,5 +318,20 @@ mod tests {
         assert!(!clean.contains("secret456"));
         assert!(!clean.contains("abc999"));
         assert!(clean.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn serializes_code_received_poll_response() {
+        let val = serde_json::to_value(DriveOAuthPollResponse::CodeReceived {
+            callback_url: "http://127.0.0.1:9/oauth/callback?code=abc&state=s1".to_string(),
+        })
+        .unwrap();
+        assert_eq!(
+            val,
+            serde_json::json!({
+                "status": "codeReceived",
+                "callbackUrl": "http://127.0.0.1:9/oauth/callback?code=abc&state=s1"
+            })
+        );
     }
 }

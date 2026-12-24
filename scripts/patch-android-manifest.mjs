@@ -128,12 +128,36 @@ function insertBlockReplacingUnmarkedFilters(xml, manifestPath) {
   return `${beforeClosing}\n${HOP_INTENT_FILTERS_BLOCK}\n        ${withoutLegacy.slice(closingActivity)}`;
 }
 
+const REQUIRED_PERMISSIONS = [
+  'android.permission.INTERNET',
+  'android.permission.ACCESS_NETWORK_STATE',
+];
+
+function ensureNetworkPermissions(xml, manifestPath) {
+  const missing = REQUIRED_PERMISSIONS.filter(
+    (permission) => !xml.includes(`android:name="${permission}"`),
+  );
+  if (missing.length === 0) return xml;
+  const appIdx = xml.indexOf('<application');
+  if (appIdx === -1) {
+    throw new Error(`Opening <application> tag not found in ${manifestPath}`);
+  }
+  const lastNewline = xml.lastIndexOf('\n', appIdx);
+  const prefixOnLine = xml.slice(lastNewline + 1, appIdx);
+  const hasOwnLine = /^[ \t]*$/.test(prefixOnLine);
+  const indent = hasOwnLine ? prefixOnLine : '    ';
+  const insertAt = hasOwnLine ? lastNewline + 1 : appIdx;
+  const lines = `${missing.map((perm) => `${indent}<uses-permission android:name="${perm}" />`).join('\n')}\n`;
+  return `${xml.slice(0, insertAt)}${lines}${xml.slice(insertAt)}`;
+}
+
 function patchAndroidManifest(manifestPath) {
   if (!existsSync(manifestPath)) {
     throw new Error(`AndroidManifest.xml not found at ${manifestPath}`);
   }
   const xml = readFileSync(manifestPath, 'utf8');
-  const patched = replaceMarkedBlock(xml) ?? insertBlockReplacingUnmarkedFilters(xml, manifestPath);
+  const withFilters = replaceMarkedBlock(xml) ?? insertBlockReplacingUnmarkedFilters(xml, manifestPath);
+  const patched = ensureNetworkPermissions(withFilters, manifestPath);
   if (patched === xml) return false;
   writeFileSync(manifestPath, patched, 'utf8');
   return true;

@@ -169,6 +169,7 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
 
     let removeReturnListeners: (() => void) | null = null;
     let polling = false;
+    let completing = false;
     let activeUseCustomScheme = false;
 
     const stopOAuthPolling = () => {
@@ -185,6 +186,7 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
 
     const cleanupSession = () => {
       stopOAuthPolling();
+      completing = false;
       if (activeSessionId) {
         void client.cancelOAuth(activeSessionId).catch(() => undefined);
         activeSessionId = null;
@@ -233,12 +235,13 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
 
     const resetOAuthControls = () => {
       busy = false;
+      completing = false;
       startOAuthBtn.disabled = false;
       cancelOAuthBtn.hidden = true;
     };
 
     const pollOnce = async () => {
-      if (!activeSessionId || closed || polling) return;
+      if (!activeSessionId || closed || polling || completing) return;
       polling = true;
       try {
         if (activeUseCustomScheme) {
@@ -250,6 +253,12 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
           }
         }
         const res = await client.pollOAuth(activeSessionId);
+        if (res.status === 'codeReceived') {
+          if (document.hidden) return;
+          polling = false;
+          await completeFromUrl(res.callbackUrl);
+          return;
+        }
         if (res.status === 'completed') {
           activeSessionId = null;
           finish(res.mount);
@@ -277,12 +286,22 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
         void pollOnce();
         return;
       }
+      if (completing) return;
+      completing = true;
+      const sessionId = activeSessionId;
       stopOAuthPolling();
+      setStatus(t('hop.drive.connecting'));
       try {
-        const mount = await client.completeOAuthUrl(activeSessionId, trimmed);
+        if (detectDesktopPlatform() === 'android') {
+          await new Promise<void>((r) => setTimeout(r, 250));
+          if (closed || activeSessionId !== sessionId) return;
+        }
+        const mount = await client.completeOAuthUrl(sessionId, trimmed);
+        if (closed || activeSessionId !== sessionId) return;
         activeSessionId = null;
         finish(mount);
       } catch (err) {
+        if (closed || activeSessionId !== sessionId) return;
         activeSessionId = null;
         resetOAuthControls();
         setStatus(err instanceof Error ? err.message : String(err), true);

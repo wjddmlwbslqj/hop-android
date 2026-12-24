@@ -91,6 +91,7 @@ export interface DriveOAuthStartResponse {
 
 export type DriveOAuthPollResponse =
   | { status: 'pending' }
+  | { status: 'codeReceived'; callbackUrl: string }
   | { status: 'completed'; mount: DriveMountSummary }
   | { status: 'failed'; message: string }
   | { status: 'cancelled' };

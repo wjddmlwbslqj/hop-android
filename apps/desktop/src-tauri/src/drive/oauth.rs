@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -46,6 +46,7 @@ const OAUTH_STATIC_ERROR_HTML: &str = concat!(
 #[derive(Debug, Clone)]
 pub enum OAuthSessionStatus {
     Pending,
+    CodeReceived(String),
     Completed(DriveMountSummary),
     Failed(String),
     Cancelled,
@@ -138,7 +139,7 @@ pub fn should_use_custom_scheme(kind: DriveProviderKind, requested: bool) -> boo
 }
 
 pub fn start_oauth_flow(
-    app: &AppHandle,
+    _app: &AppHandle,
     oauth_state: &DriveOAuthState,
     req: DriveOAuthStartRequest,
 ) -> Result<DriveOAuthStartResponse, String> {
@@ -147,7 +148,6 @@ pub fn start_oauth_flow(
     if mount_name.is_empty() {
         return Err("드라이브 표시 이름을 입력해 주세요.".to_string());
     }
-    let data_path = store_path(app)?;
     let (code_verifier, code_challenge, state_token) = generate_pkce_pair();
     let session_id = Uuid::new_v4().to_string();
 
@@ -196,7 +196,6 @@ pub fn start_oauth_flow(
             Arc::clone(&oauth_state.sessions),
             session_id.clone(),
             listener,
-            data_path,
         );
     }
 
@@ -222,6 +221,9 @@ pub fn poll_oauth_flow(oauth_state: &DriveOAuthState, session_id: &str) -> Resul
         .ok_or_else(|| "OAuth 인증 세션을 찾을 수 없습니다.".to_string())?;
     Ok(match &session.status {
         OAuthSessionStatus::Pending => DriveOAuthPollResponse::Pending,
+        OAuthSessionStatus::CodeReceived(callback_url) => DriveOAuthPollResponse::CodeReceived {
+            callback_url: callback_url.clone(),
+        },
         OAuthSessionStatus::Completed(mount) => DriveOAuthPollResponse::Completed {
             mount: mount.clone(),
         },
@@ -238,7 +240,10 @@ pub fn cancel_oauth_flow(oauth_state: &DriveOAuthState, session_id: &str) -> Res
         .lock()
         .map_err(|_| "OAuth 상태 잠금 실패".to_string())?;
     if let Some(session) = map.get_mut(session_id) {
-        if matches!(session.status, OAuthSessionStatus::Pending) {
+        if matches!(
+            session.status,
+            OAuthSessionStatus::Pending | OAuthSessionStatus::CodeReceived(_)
+        ) {
             session.status = OAuthSessionStatus::Cancelled;
         }
     }
@@ -278,7 +283,6 @@ fn spawn_loopback_waiter(
     sessions: Arc<Mutex<HashMap<String, OAuthSession>>>,
     session_id: String,
     listener: TcpListener,
-    store_file: PathBuf,
 ) {
     thread::spawn(move || {
         let _ = listener.set_nonblocking(true);
@@ -307,12 +311,15 @@ fn spawn_loopback_waiter(
                         continue;
                     }
                     let full_cb = format!("http://127.0.0.1{target}");
-                    let snapshot = sessions.lock().ok().and_then(|m| m.get(&session_id).cloned());
-                    let outcome = match snapshot {
-                        Some(snap) => exchange_and_save_mount(&store_file, &snap, &full_cb, None),
+                    let expected_state = sessions
+                        .lock()
+                        .ok()
+                        .and_then(|m| m.get(&session_id).map(|s| s.state.clone()));
+                    let validation = match expected_state {
+                        Some(state) => parse_oauth_callback_params(&full_cb, &state),
                         None => Err("OAuth 세션이 만료되었습니다.".to_string()),
                     };
-                    let html = if outcome.is_ok() {
+                    let html = if validation.is_ok() {
                         OAUTH_STATIC_SUCCESS_HTML
                     } else {
                         OAUTH_STATIC_ERROR_HTML
@@ -325,8 +332,8 @@ fn spawn_loopback_waiter(
                     let _ = stream.write_all(resp.as_bytes());
                     if let Ok(mut map) = sessions.lock() {
                         if let Some(slot) = map.get_mut(&session_id) {
-                            match outcome {
-                                Ok(summary) => slot.status = OAuthSessionStatus::Completed(summary),
+                            match validation {
+                                Ok(_) => slot.status = OAuthSessionStatus::CodeReceived(full_cb),
                                 Err(msg) => slot.status = OAuthSessionStatus::Failed(msg),
                             }
                         }
@@ -494,13 +501,38 @@ pub fn refresh_access_token_with_url(
     update_tokens_at(store_file, &record.id, new_access, tok.refresh_token, expires_at)
 }
 
-fn post_token_form(token_url: &str, form_body: &str) -> Result<TokenEndpointResponse, String> {
+fn is_retryable_token_transport_error(err: &ureq::Error) -> bool {
+    matches!(
+        err,
+        ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed
+    )
+}
+
+fn post_token_form_with_delays(
+    token_url: &str,
+    form_body: &str,
+    retry_delays: &[Duration],
+) -> Result<TokenEndpointResponse, String> {
     let agent = build_http_agent();
-    let mut resp = agent
-        .post(token_url)
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .send(form_body.as_bytes())
-        .map_err(|e| sanitize_error_message(&format!("OAuth 토큰 요청 실패: {e}")))?;
+    let mut attempt = 0usize;
+    let mut resp = loop {
+        match agent
+            .post(token_url)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .send(form_body.as_bytes())
+        {
+            Ok(resp) => break resp,
+            Err(err) if is_retryable_token_transport_error(&err) && attempt < retry_delays.len() => {
+                thread::sleep(retry_delays[attempt]);
+                attempt += 1;
+            }
+            Err(err) => {
+                return Err(sanitize_error_message(&format!(
+                    "OAuth 토큰 요청 실패: {err}"
+                )));
+            }
+        }
+    };
     let status = resp.status().as_u16();
     let bytes = read_response_bytes(&mut resp, MAX_DRIVE_METADATA_BYTES)?;
     let parsed: TokenEndpointResponse =
@@ -513,6 +545,18 @@ fn post_token_form(token_url: &str, form_body: &str) -> Result<TokenEndpointResp
         return Err(sanitize_error_message(&format!("OAuth 토큰 교환 오류: {msg}")));
     }
     Ok(parsed)
+}
+
+fn post_token_form(token_url: &str, form_body: &str) -> Result<TokenEndpointResponse, String> {
+    post_token_form_with_delays(
+        token_url,
+        form_body,
+        &[
+            Duration::from_millis(300),
+            Duration::from_millis(600),
+            Duration::from_millis(1200),
+        ],
+    )
 }
 
 #[cfg(test)]
@@ -613,8 +657,6 @@ mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let tmp = TempDir::new().unwrap();
-        let store_file = tmp.path().join("drive-mounts.json");
         let sessions = Arc::new(Mutex::new(HashMap::new()));
         sessions.lock().unwrap().insert(
             "sess-1".to_string(),
@@ -630,7 +672,7 @@ mod tests {
                 status: OAuthSessionStatus::Pending,
             },
         );
-        spawn_loopback_waiter(Arc::clone(&sessions), "sess-1".to_string(), listener, store_file);
+        spawn_loopback_waiter(Arc::clone(&sessions), "sess-1".to_string(), listener);
 
         // 1) Empty speculative TCP preconnect (0 bytes)
         drop(TcpStream::connect(addr).unwrap());
@@ -663,5 +705,82 @@ mod tests {
             assert!(Instant::now() < deadline, "waiter did not transition session status");
             thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn loopback_waiter_records_code_received_without_network_exchange() {
+        use std::net::TcpStream;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let oauth_state = DriveOAuthState::default();
+        oauth_state.sessions.lock().unwrap().insert(
+            "sess-ok".to_string(),
+            OAuthSession {
+                kind: DriveProviderKind::GoogleDrive,
+                mount_name: "GDrive".to_string(),
+                client_id: "cid".to_string(),
+                client_secret: None,
+                root_folder_id: None,
+                redirect_uri: format!("http://127.0.0.1:{}/oauth/callback", addr.port()),
+                code_verifier: "verifier123".to_string(),
+                state: "st1".to_string(),
+                status: OAuthSessionStatus::Pending,
+            },
+        );
+        spawn_loopback_waiter(Arc::clone(&oauth_state.sessions), "sess-ok".to_string(), listener);
+
+        let mut cb = TcpStream::connect(addr).unwrap();
+        cb.write_all(b"GET /oauth/callback?code=auth-xyz&state=st1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut cb_resp = String::new();
+        cb.read_to_string(&mut cb_resp).unwrap();
+        assert!(cb_resp.starts_with("HTTP/1.1 200 OK"));
+        assert!(cb_resp.contains("HOP 인증 완료"));
+        assert!(cb_resp.contains("net.golbin.hop://oauth/callback?done=1"));
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match poll_oauth_flow(&oauth_state, "sess-ok").unwrap() {
+                DriveOAuthPollResponse::CodeReceived { callback_url } => {
+                    assert!(callback_url.contains("code=auth-xyz&state=st1"));
+                    break;
+                }
+                DriveOAuthPollResponse::Pending if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                other => panic!("unexpected poll response: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn post_token_form_retries_transient_transport_error_then_succeeds() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            let (first, _) = listener.accept().unwrap();
+            drop(first);
+
+            let (mut second, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = second.read(&mut buf);
+            let body = r#"{"access_token":"tok-ok","expires_in":3600}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            second.write_all(resp.as_bytes()).unwrap();
+        });
+
+        let url = format!("http://{addr}/token");
+        let parsed = post_token_form_with_delays(
+            &url,
+            "grant_type=authorization_code",
+            &[Duration::from_millis(10), Duration::from_millis(10)],
+        )
+        .unwrap();
+        assert_eq!(parsed.access_token.as_deref(), Some("tok-ok"));
+        handle.join().unwrap();
     }
 }

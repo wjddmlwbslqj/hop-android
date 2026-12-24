@@ -62,6 +62,8 @@ class MainActivity : TauriActivity() {
     });
 
     const manifest = await readFile(join(mainDir, 'AndroidManifest.xml'), 'utf8');
+    assert.match(manifest, /android:name="android\.permission\.INTERNET"/);
+    assert.match(manifest, /android:name="android\.permission\.ACCESS_NETWORK_STATE"/);
     assert.match(manifest, /android\.intent\.action\.VIEW/);
     assert.match(manifest, /android\.intent\.action\.SEND/);
     assert.match(manifest, /android:scheme="net\.golbin\.hop"/);
@@ -540,5 +542,24 @@ ${LAUNCHER_FILTER}
     await writeFile(join(mainDir, 'AndroidManifest.xml'), stale);
     assert.equal(patchAndroidProject(mainDir).manifestChanged, true);
     assert.equal(await readManifest(), migrated);
+  });
+});
+
+test('patchAndroidProject adds missing ACCESS_NETWORK_STATE without duplicating existing INTERNET permission', async () => {
+  const xml = `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application>
+        <activity android:name=".MainActivity">
+${LAUNCHER_FILTER}
+        </activity>
+    </application>
+</manifest>
+`;
+  await withManifest(xml, async (mainDir, readManifest) => {
+    assert.equal(patchAndroidProject(mainDir).manifestChanged, true);
+    const patched = await readManifest();
+    assert.equal(patched.split('android.permission.INTERNET').length, 2);
+    assert.equal(patched.split('android.permission.ACCESS_NETWORK_STATE').length, 2);
+    assert.equal(patchAndroidProject(mainDir).manifestChanged, false);
   });
 });
