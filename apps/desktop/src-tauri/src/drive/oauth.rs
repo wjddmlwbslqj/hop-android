@@ -29,15 +29,17 @@ const ONEDRIVE_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth
 const ONEDRIVE_SCOPE: &str = "Files.ReadWrite offline_access User.Read";
 const CUSTOM_SCHEME_REDIRECT: &str = "net.golbin.hop://oauth/callback";
 const OAUTH_STATIC_SUCCESS_HTML: &str = concat!(
-    "<!doctype html><html><head><meta charset=\"utf-8\"><title>HOP Drive</title></head>",
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>HOP Drive</title></head>",
     "<body style=\"font-family:sans-serif;padding:32px;text-align:center\">",
     "<h2>HOP 인증 완료</h2><p>이 브라우저 창을 닫고 HOP 앱으로 돌아가세요.</p>",
+    "<p style=\"margin-top:20px\"><a href=\"net.golbin.hop://oauth/callback?done=1\" style=\"display:inline-block;padding:10px 18px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600\">HOP 앱으로 돌아가기</a></p>",
     "</body></html>"
 );
 const OAUTH_STATIC_ERROR_HTML: &str = concat!(
-    "<!doctype html><html><head><meta charset=\"utf-8\"><title>HOP Drive</title></head>",
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>HOP Drive</title></head>",
     "<body style=\"font-family:sans-serif;padding:32px;text-align:center\">",
     "<h2>인증이 완료되지 않았습니다</h2><p>HOP 앱으로 돌아가 오류 내용을 확인해 주세요.</p>",
+    "<p style=\"margin-top:20px\"><a href=\"net.golbin.hop://oauth/callback?done=1\" style=\"display:inline-block;padding:10px 18px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600\">HOP 앱으로 돌아가기</a></p>",
     "</body></html>"
 );
 
@@ -131,6 +133,10 @@ pub fn build_authorize_url(
     Ok(url.into())
 }
 
+pub fn should_use_custom_scheme(kind: DriveProviderKind, requested: bool) -> bool {
+    requested && kind != DriveProviderKind::GoogleDrive
+}
+
 pub fn start_oauth_flow(
     app: &AppHandle,
     oauth_state: &DriveOAuthState,
@@ -145,7 +151,7 @@ pub fn start_oauth_flow(
     let (code_verifier, code_challenge, state_token) = generate_pkce_pair();
     let session_id = Uuid::new_v4().to_string();
 
-    let (listener, redirect_uri) = if req.use_custom_scheme {
+    let (listener, redirect_uri) = if should_use_custom_scheme(req.kind, req.use_custom_scheme) {
         (None, CUSTOM_SCHEME_REDIRECT.to_string())
     } else {
         let listener = TcpListener::bind("127.0.0.1:0")
@@ -276,7 +282,7 @@ fn spawn_loopback_waiter(
 ) {
     thread::spawn(move || {
         let _ = listener.set_nonblocking(true);
-        let deadline = Instant::now() + Duration::from_secs(180);
+        let deadline = Instant::now() + Duration::from_secs(300);
         while Instant::now() < deadline {
             let is_pending = sessions
                 .lock()
@@ -291,9 +297,12 @@ fn spawn_loopback_waiter(
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                     let mut buf = [0u8; 16 * 1024];
                     let n = stream.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        continue;
+                    }
                     let req = String::from_utf8_lossy(&buf[..n]);
-                    let target = req.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("/");
-                    if target.starts_with("/favicon.ico") {
+                    let target = req.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("");
+                    if !target.starts_with("/oauth/callback") {
                         let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         continue;
                     }
@@ -588,5 +597,71 @@ mod tests {
         assert_eq!(refreshed.access_token.as_deref(), Some("acc-2"));
         assert_eq!(refreshed.refresh_token.as_deref(), Some("ref-1"));
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn forces_loopback_for_google_drive_even_when_custom_scheme_requested() {
+        assert!(!should_use_custom_scheme(DriveProviderKind::GoogleDrive, true));
+        assert!(!should_use_custom_scheme(DriveProviderKind::GoogleDrive, false));
+        assert!(should_use_custom_scheme(DriveProviderKind::OneDrive, true));
+        assert!(!should_use_custom_scheme(DriveProviderKind::OneDrive, false));
+    }
+
+    #[test]
+    fn loopback_waiter_ignores_empty_preconnect_and_non_callback_paths() {
+        use std::net::TcpStream;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let tmp = TempDir::new().unwrap();
+        let store_file = tmp.path().join("drive-mounts.json");
+        let sessions = Arc::new(Mutex::new(HashMap::new()));
+        sessions.lock().unwrap().insert(
+            "sess-1".to_string(),
+            OAuthSession {
+                kind: DriveProviderKind::GoogleDrive,
+                mount_name: "GDrive".to_string(),
+                client_id: "cid".to_string(),
+                client_secret: None,
+                root_folder_id: None,
+                redirect_uri: format!("http://127.0.0.1:{}/oauth/callback", addr.port()),
+                code_verifier: "verifier123".to_string(),
+                state: "st1".to_string(),
+                status: OAuthSessionStatus::Pending,
+            },
+        );
+        spawn_loopback_waiter(Arc::clone(&sessions), "sess-1".to_string(), listener, store_file);
+
+        // 1) Empty speculative TCP preconnect (0 bytes)
+        drop(TcpStream::connect(addr).unwrap());
+
+        // 2) Non-callback request (e.g. /favicon.ico) -> 404, session remains Pending
+        let mut fav = TcpStream::connect(addr).unwrap();
+        fav.write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut fav_resp = String::new();
+        fav.read_to_string(&mut fav_resp).unwrap();
+        assert!(fav_resp.starts_with("HTTP/1.1 404 Not Found"));
+        assert!(matches!(
+            sessions.lock().unwrap().get("sess-1").unwrap().status,
+            OAuthSessionStatus::Pending
+        ));
+
+        // 3) Actual /oauth/callback request -> 200 OK with return-to-app deep-link
+        let mut cb = TcpStream::connect(addr).unwrap();
+        cb.write_all(b"GET /oauth/callback?error=access_denied&state=st1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut cb_resp = String::new();
+        cb.read_to_string(&mut cb_resp).unwrap();
+        assert!(cb_resp.starts_with("HTTP/1.1 200 OK"));
+        assert!(cb_resp.contains("net.golbin.hop://oauth/callback?done=1"));
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let status = sessions.lock().unwrap().get("sess-1").unwrap().status.clone();
+            if matches!(status, OAuthSessionStatus::Failed(_)) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "waiter did not transition session status");
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 }

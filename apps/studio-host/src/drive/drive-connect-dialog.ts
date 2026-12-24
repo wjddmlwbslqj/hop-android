@@ -167,6 +167,10 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
     backdrop.appendChild(dialog);
     document.body.appendChild(backdrop);
 
+    let removeReturnListeners: (() => void) | null = null;
+    let polling = false;
+    let activeUseCustomScheme = false;
+
     const stopOAuthPolling = () => {
       if (pollTimer !== null) {
         window.clearInterval(pollTimer);
@@ -174,6 +178,9 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
       }
       unsubAndroidCb?.();
       unsubAndroidCb = null;
+      removeReturnListeners?.();
+      removeReturnListeners = null;
+      polling = false;
     };
 
     const cleanupSession = () => {
@@ -211,6 +218,12 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
       oauthRadioBtn.classList.toggle('is-active', authMode === 'oauth');
       tokenRadioBtn.classList.toggle('is-active', authMode === 'token');
       submitBtn.hidden = isCloud && authMode === 'oauth';
+      oauthHint.textContent =
+        kind === 'google-drive' ? t('hop.drive.oauthHintGoogle') : t('hop.drive.oauthHint');
+      pasteField.input.placeholder =
+        detectDesktopPlatform() === 'android' && kind !== 'google-drive'
+          ? 'net.golbin.hop://oauth/callback?code=...'
+          : 'http://127.0.0.1:.../oauth/callback?code=...';
       const defaultLabels = new Set([t('hop.drive.tabGoogle'), t('hop.drive.tabOneDrive'), t('hop.drive.tabWebDav')]);
       if (!nameField.input.value.trim() || defaultLabels.has(nameField.input.value.trim())) {
         nameField.input.value = t(kind === 'google-drive' ? 'hop.drive.tabGoogle' : kind === 'onedrive' ? 'hop.drive.tabOneDrive' : 'hop.drive.tabWebDav');
@@ -218,14 +231,60 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
       setStatus(null);
     };
 
+    const resetOAuthControls = () => {
+      busy = false;
+      startOAuthBtn.disabled = false;
+      cancelOAuthBtn.hidden = true;
+    };
+
+    const pollOnce = async () => {
+      if (!activeSessionId || closed || polling) return;
+      polling = true;
+      try {
+        if (activeUseCustomScheme) {
+          const pendingUrl = takePendingAndroidOAuthCallback();
+          if (pendingUrl) {
+            polling = false;
+            await completeFromUrl(pendingUrl);
+            return;
+          }
+        }
+        const res = await client.pollOAuth(activeSessionId);
+        if (res.status === 'completed') {
+          activeSessionId = null;
+          finish(res.mount);
+        } else if (res.status === 'failed') {
+          stopOAuthPolling();
+          activeSessionId = null;
+          resetOAuthControls();
+          setStatus(res.message, true);
+        } else if (res.status === 'cancelled') {
+          stopOAuthPolling();
+          activeSessionId = null;
+          resetOAuthControls();
+        }
+      } catch {
+        // Keep polling until cancelled or completed
+      } finally {
+        polling = false;
+      }
+    };
+
     const completeFromUrl = async (url: string) => {
-      if (!activeSessionId || !url.trim()) return;
+      const trimmed = url.trim();
+      if (!activeSessionId || !trimmed) return;
+      if (/[?&]done=1(?:&|$)/.test(trimmed) && !/[?&](?:code|error)=/.test(trimmed)) {
+        void pollOnce();
+        return;
+      }
       stopOAuthPolling();
       try {
-        const mount = await client.completeOAuthUrl(activeSessionId, url.trim());
+        const mount = await client.completeOAuthUrl(activeSessionId, trimmed);
         activeSessionId = null;
         finish(mount);
       } catch (err) {
+        activeSessionId = null;
+        resetOAuthControls();
         setStatus(err instanceof Error ? err.message : String(err), true);
       }
     };
@@ -251,7 +310,8 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
       setStatus(t('hop.drive.oauthWaiting'));
       startOAuthBtn.disabled = true;
       try {
-        const useCustomScheme = detectDesktopPlatform() === 'android';
+        const isAndroid = detectDesktopPlatform() === 'android';
+        const useCustomScheme = isAndroid && kind !== 'google-drive';
         const started = await client.startOAuth({
           kind,
           name: nameField.input.value.trim(),
@@ -261,47 +321,28 @@ export function openDriveConnectDialog(client: DriveClient): Promise<DriveMountS
           useCustomScheme,
         });
         activeSessionId = started.sessionId;
+        activeUseCustomScheme = useCustomScheme;
         pasteWrap.hidden = false;
         cancelOAuthBtn.hidden = false;
-        if (useCustomScheme) {
+        if (isAndroid) {
           openExternalUrlOnAndroid(started.authUrl, false);
+        }
+        if (useCustomScheme) {
           unsubAndroidCb = subscribeAndroidOAuthCallback((url) => void completeFromUrl(url));
         }
-        pollTimer = window.setInterval(async () => {
-          if (!activeSessionId || closed) return;
-          if (useCustomScheme) {
-            const pendingUrl = takePendingAndroidOAuthCallback();
-            if (pendingUrl) {
-              await completeFromUrl(pendingUrl);
-              return;
-            }
-          }
-          try {
-            const res = await client.pollOAuth(activeSessionId);
-            if (res.status === 'completed') {
-              activeSessionId = null;
-              finish(res.mount);
-            } else if (res.status === 'failed') {
-              stopOAuthPolling();
-              activeSessionId = null;
-              busy = false;
-              startOAuthBtn.disabled = false;
-              cancelOAuthBtn.hidden = true;
-              setStatus(res.message, true);
-            } else if (res.status === 'cancelled') {
-              stopOAuthPolling();
-              activeSessionId = null;
-              busy = false;
-              startOAuthBtn.disabled = false;
-              cancelOAuthBtn.hidden = true;
-            }
-          } catch {
-            // Keep polling until cancelled or completed
-          }
-        }, 1200);
+        const onReturn = () => void pollOnce();
+        const onVisibility = () => {
+          if (!document.hidden) void pollOnce();
+        };
+        window.addEventListener('focus', onReturn);
+        document.addEventListener('visibilitychange', onVisibility);
+        removeReturnListeners = () => {
+          window.removeEventListener('focus', onReturn);
+          document.removeEventListener('visibilitychange', onVisibility);
+        };
+        pollTimer = window.setInterval(() => void pollOnce(), 1200);
       } catch (err) {
-        busy = false;
-        startOAuthBtn.disabled = false;
+        resetOAuthControls();
         setStatus(err instanceof Error ? err.message : String(err), true);
       }
     });

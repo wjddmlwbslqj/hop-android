@@ -364,6 +364,7 @@ class MainActivity : TauriActivity() {
     if (uriString.isBlank()) return
 
     if (uri.scheme == "net.golbin.hop" && uri.host == "oauth") {
+      if (uri.getQueryParameter("done") == "1") return
       synchronized(pendingLock) {
         if (!notifyWebView || attachedWebView == null) {
           pendingOAuthCallbackUrl = uriString
@@ -910,6 +911,7 @@ function patchMainActivity(javaRoot) {
     existing.includes('showTextActions') &&
     existing.includes('speakText') &&
     existing.includes('takePendingOAuthCallbackUrl') &&
+    existing.includes('getQueryParameter("done")') &&
     existing.includes('endsWith(".docx")') &&
     existing.includes('endsWith(".pptx")') &&
     existing.includes('endsWith(".doc")') &&

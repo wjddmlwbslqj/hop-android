@@ -186,7 +186,7 @@ test('patchAndroidProject upgrades a pre-DOCX manifest with DOCX VIEW filter ide
       `package net.golbin.hop
 
 class MainActivity : TauriActivity() {
-  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText takePendingOAuthCallbackUrl endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls") ISO_A4 NO_MARGINS printWebViewWithOrientation
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText takePendingOAuthCallbackUrl getQueryParameter("done") endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls") ISO_A4 NO_MARGINS printWebViewWithOrientation
 }
 `,
     );
@@ -270,7 +270,7 @@ test('patchAndroidProject upgrades pre-XLSX manifest with XLSX/CSV/TSV VIEW filt
       `package net.golbin.hop
 
 class MainActivity : TauriActivity() {
-  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText takePendingOAuthCallbackUrl endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls") ISO_A4 NO_MARGINS printWebViewWithOrientation
+  // __HOP_ANDROID__ openDocumentPicker writeClipboard showTextActions speakText takePendingOAuthCallbackUrl getQueryParameter("done") endsWith(".docx") endsWith(".doc") endsWith(".pptx") endsWith(".xls") ISO_A4 NO_MARGINS printWebViewWithOrientation
 }
 `,
     );
@@ -373,6 +373,7 @@ class MainActivity : TauriActivity() {
     assert.match(manifest, /android:scheme="net\.golbin\.hop"/);
     const activity = await readFile(join(javaPkgDir, 'MainActivity.kt'), 'utf8');
     assert.match(activity, /takePendingOAuthCallbackUrl/);
+    assert.match(activity, /getQueryParameter\("done"\)/);
     assert.match(activity, /hop-android-oauth-callback/);
     const second = patchAndroidProject(mainDir);
     assert.deepEqual(second, { manifestChanged: false, filePathsChanged: false, activityChanged: false });
